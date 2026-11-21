@@ -362,10 +362,19 @@ class Generator:
                     wrong_year[wid] = obs
                     self.noise.append({"type": "wrong_year", "paper": wid, "true": w["year"], "observed": obs})
         names = Counter(oracle.norm_name(r["name"]) for r in recs.values())
+        index: dict[str, dict[str, list[str]]] = {"orcid_index": defaultdict(list), "email_index": defaultdict(list),
+                                                  "name_index": defaultdict(list)}
+        for rid, r in recs.items():
+            if r["orcid"]:
+                index["orcid_index"][r["orcid"]].append(rid)
+            if r["email"]:
+                index["email_index"][r["email"].lower()].append(rid)
+            index["name_index"][oracle.norm_name(r["name"])].append(rid)
         return {"records": recs, "person_records": person_records, "authorship_record": authorship_record,
                 "split": split, "name_variant": name_variant, "no_affiliations": no_aff,
                 "missing_end_year": dict(missing_end), "wrong_year": wrong_year,
-                "display_name": {r: v["name"] for r, v in recs.items()}, "name_count": dict(names)}
+                "display_name": {r: v["name"] for r, v in recs.items()}, "name_count": dict(names),
+                **{k: dict(v) for k, v in index.items()}}
 
     # ------------------------------------------------------------ manuscripts --
     def _recent_coauthors(self, pid: str, since: int = 2020) -> Counter:

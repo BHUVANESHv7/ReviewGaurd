@@ -18,9 +18,9 @@ Verdict: conflict if R1/R2/R5, else flag if R3/R4/R7, else clear. A suggested pe
 Co-authorship that exists only through large-collaboration papers (consortium, >= 30 authors) still counts under
 the written policy; it is labelled `consortium_only` so the evaluation can show how often that happens.
 
-For each non-clear label the oracle also lists possible reasons the system might not see it (split profile,
-name variant, missing affiliation, missing end year, wrong year, an author it cannot identify...), from the
-generator's noise log. Labels are keyed by observed record id (a split person has two records, and what each
+For each non-clear label the oracle also lists possible reasons the system might not see it (split profile of
+the candidate, an author or a shared co-author; name variant; missing affiliation or end year; wrong year; an
+author the system's lookup resolves to the wrong person or cannot identify), from the generator's noise log. Labels are keyed by observed record id (a split person has two records, and what each
 record shows differs), plus `unresolved:<email>` for every author-suggested reviewer.
 """
 from __future__ import annotations
@@ -160,7 +160,26 @@ def _verdict(rules: set[str]) -> str:
     return CLEAR
 
 
-def _reasons(rules: dict, q: str, rid: str, ms: dict, obs: dict, year: int, window: int) -> list[str]:
+def author_identity(a: str, ms: dict, obs: dict) -> str:
+    """How the system's documented lookup order (ORCID, then email, then exact name; the first key that matches
+    wins and every matching record is used) resolves one manuscript author against the observed records:
+    "ok", "author_resolved_to_wrong_person" (conflicts with the real author go unchecked) or
+    "author_not_identifiable" (nothing matches, so the system can only answer UNVERIFIED)."""
+    g = ms["given"][a]
+    mine = set(obs["person_records"][a])
+    for key, index in (("orcid", "orcid_index"), ("email", "email_index"), ("name", "name_index")):
+        val = g.get(key)
+        if not val:
+            continue
+        k = norm_name(val) if key == "name" else val.lower() if key == "email" else val
+        matches = set(obs.get(index, {}).get(k, []))
+        if matches:
+            return "ok" if matches & mine else "author_resolved_to_wrong_person"
+    return "author_not_identifiable"
+
+
+def _reasons(rules: dict, q: str, rid: str, ms: dict, obs: dict, year: int, window: int,
+             identity: dict[str, str]) -> list[str]:
     """Possible reasons the system might not see this person's relationship, for one observed record."""
     out: set[str] = set()
     split = obs["split"]                      # person -> {"primary", "secondary", "moved": [wid]}
@@ -183,8 +202,12 @@ def _reasons(rules: dict, q: str, rid: str, ms: dict, obs: dict, year: int, wind
             if a in split and all(on_record(a, w) == split[a]["secondary"] for w in papers):
                 out.add("split_profile_author")
     if "R4" in rules:
-        if q in split or any(a in split for a in rules["R4"]["with"]):
+        if q in split:
             out.add("split_profile")
+        if any(a in split for a in rules["R4"]["with"]):
+            out.add("split_profile_author")
+        if any(b in split for b in rules["R4"]["bridges"]):
+            out.add("split_profile_bridge")  # the shared co-author's papers are spread over two records
     for rule in ("R2", "R3"):
         if rule not in rules:
             continue
@@ -207,14 +230,10 @@ def _reasons(rules: dict, q: str, rid: str, ms: dict, obs: dict, year: int, wind
             out.add("split_profile")
     if any(r.endswith("_consortium_only") for r in rules.get("_flags", [])):
         out.add("consortium")
-    for a in ms["authors"]:
-        g = ms["given"][a]
-        if not g.get("orcid") and not g.get("email"):
-            shown = obs["display_name"][obs["person_records"][a][0]]
-            if norm_name(shown) != norm_name(g["name"]):
-                out.add("author_not_identifiable_by_name")
-            elif obs["name_count"].get(norm_name(g["name"]), 0) > 1:
-                out.add("author_name_shared")
+    involved = {a for r, v in rules.items() if r != "_flags" and isinstance(v, dict) for a in v.get("with", [])}
+    for a in involved:
+        if identity.get(a, "ok") != "ok":
+            out.add(identity[a])
     return sorted(out)
 
 
@@ -222,6 +241,7 @@ def manuscript_labels(world: World, ms: dict, obs: dict, policy: dict, window: i
     """observed record id (or `unresolved:<email>`) -> label, for every non-clear person and every suggestion."""
     year = ms["submitted_year"]
     hits = _hits(world, ms["authors"], ms["suggestions"], year, window, policy)
+    identity = {a: author_identity(a, ms, obs) for a in ms["authors"]}
     labels: dict[str, dict] = {}
     person_label: dict[str, dict] = {}
     for q, h in hits.items():
@@ -241,7 +261,7 @@ def manuscript_labels(world: World, ms: dict, obs: dict, policy: dict, window: i
         person_label[q] = base
         for rid in obs["person_records"][q]:
             labels[rid] = {**base, "person": q,
-                           "reasons": _reasons({**rules, "_flags": flags}, q, rid, ms, obs, year, window)}
+                           "reasons": _reasons({**rules, "_flags": flags}, q, rid, ms, obs, year, window, identity)}
     for s in ms["suggestions"]:
         key = f"unresolved:{s['email'].lower()}"
         q = s.get("person")

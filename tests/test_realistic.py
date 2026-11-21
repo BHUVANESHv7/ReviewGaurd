@@ -222,3 +222,23 @@ def test_score_categories():
     assert s("CONFLICT", "UNVERIFIED") == "safe_imprecise" and s("CLEAR", "FLAG") == "false_alarm"
     assert s("CLEAR", "UNVERIFIED") == "cautious" and s("CONFLICT", "FLAG") == "downgraded"
     assert s("UNIDENTIFIABLE", "UNVERIFIED") == "correct" and s("UNIDENTIFIABLE", "CLEAR") == "unsafe_miss"
+
+
+def test_oracle_reason_for_a_split_shared_coauthor():
+    def split_x(obs):  # x's paper with g sits on x's second record, so the system sees one shared co-author
+        obs["person_records"]["x"] = ["R-x", "R-x2"]
+        obs["split"]["x"] = {"primary": "R-x", "secondary": "R-x2", "moved": ["W5"]}
+    assert "split_profile_bridge" in labels(3, obs_change=split_x)["R-g"]["reasons"]
+
+
+def test_author_identity_follows_the_lookup_order():
+    world, obs, ms = tiny_world()
+    obs["orcid_index"] = {"0000": ["R-a"]}
+    assert oracle.author_identity("a", ms, obs) == "ok"
+    ms["given"]["a"] = {"name": "Ann Author", "orcid": None, "email": None}
+    obs["name_index"] = {"ann author": ["R-z"]}       # someone else is shown with her name
+    assert oracle.author_identity("a", ms, obs) == "author_resolved_to_wrong_person"
+    obs["name_index"] = {}
+    assert oracle.author_identity("a", ms, obs) == "author_not_identifiable"
+    l = labels(3, obs_change=lambda o: o.update(name_index={"ann author": ["R-z"]}, orcid_index={"0000": ["R-a"]}))
+    assert "author_resolved_to_wrong_person" not in l["R-b"]["reasons"]  # the given ORCID still identifies her
