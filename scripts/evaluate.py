@@ -5,6 +5,8 @@
 3. Retrieval quality: TF-IDF vs BM25 vs hybrid RRF (nDCG@10, P@10).
 4. Parallel vs sequential vetting time (simulated 50 ms tool latency).
 5. Fault tolerance: 30% transient tool errors.
+6. Declaration reconciliation: planted reviewer replies vs ground truth, end to end, a paper published
+   after the run, re-check lookups failing, and the coverage it yields.
 
 Writes reports/evaluation.md and reports/evaluation.json.
     python -m scripts.evaluate
@@ -169,6 +171,121 @@ def eval_faults(gt: dict, tmp: Path, template: Path) -> dict:
             "of_which_unsafe_clear": len(unsafe)}
 
 
+JUSTIFY = "Evaluation: accepted to test reconciliation of this reviewer's declaration."
+
+
+def eval_reconciliation(gt: dict, tmp: Path, template: Path) -> dict:
+    from app.conflict.coverage import journal_coverage
+    from app.conflict.reconcile import reconcile
+    from app.config import get_settings
+    from app.db import Store
+    from app.jobs import JobManager, run_view
+    from app.schemas import ApproveRequest, ConflictReport, Declaration, Policy
+
+    replies = {(ms, rid): r for ms, v in gt.items() if not ms.startswith("_") for rid, r in v.get("replies", {}).items()}
+    ms_ids = sorted({ms for ms, _ in replies})
+    out = {}
+    for years in (3, 5):
+        outcome_ok = status_ok = n_pure = 0
+        e2e_ok = e2e_n = 0
+        unsafe: list = []          # an expected undeclared link shown as consistent
+        not_invitable: list = []
+        late_caught = late_n = 0
+        fallback_unsafe = fallback_n = 0
+        rows: list[dict] = []
+        for ms_id in ms_ids:
+            fresh_env(tmp, template, f"rec{years}{ms_id}")
+            store = Store(get_settings().db_path)
+            jm = JobManager(store)
+            rid = jm.create_run(ms_id, {"coauthor_window_years": years})
+            asyncio.run(jm.execute(rid))
+            v = run_view(store, rid)
+            policy = Policy.model_validate(v["policy"])
+            year = store.one("SELECT submitted_year FROM manuscripts WHERE id=?", (ms_id,))["submitted_year"]
+            mine = {cid: r for (m, cid), r in replies.items() if m == ms_id}
+            scripted = {r["reviewer_id"]: r for r in store.query(
+                "SELECT reviewer_id, declaration FROM scripted_replies WHERE manuscript_id=?", (ms_id,))}
+            # (a) outcome accuracy: every accepted reply against this window's report
+            for cid, exp in mine.items():
+                if not exp["accepted"]:
+                    continue
+                want = exp[f"expected@{years}"]
+                rec = reconcile(Declaration.model_validate_json(scripted[cid]["declaration"]),
+                                ConflictReport.model_validate(v["reports"][cid]), submitted_year=year, policy=policy)
+                n_pure += 1
+                outcome_ok += sorted(i.outcome.value for i in rec.items) == want["outcomes"]
+                status_ok += rec.status == want["status"]
+                if "undeclared" in want["outcomes"] and rec.status == "consistent":
+                    unsafe.append((years, ms_id, cid, "pure"))
+            # (b) end to end: invite every invitable planted reviewer, then reconcile through the service
+            invitable = [c for c in mine if v["reports"][c]["verdict"] != "CONFLICT"]
+            not_invitable += [(ms_id, c, mine[c]["case"]) for c in mine if c not in invitable]
+            if not invitable:
+                store.close()
+                continue
+            over = [c for c in invitable if v["reports"][c]["verdict"] in ("FLAG", "UNVERIFIED")]
+            jm.approve(rid, ApproveRequest(reviewer_ids=invitable, override_ids=over, editor="evaluation",
+                                           justifications={c: JUSTIFY for c in over}))
+            asyncio.run(jm.execute(rid))
+            got = {r["reviewer_id"]: r for r in asyncio.run(jm.reconcile(rid, "evaluation"))["reviewers"]}
+            for cid in invitable:
+                exp, r = mine[cid], got[cid]
+                e2e_n += 1
+                if not exp["accepted"]:
+                    e2e_ok += r["reply"] == "declined"
+                    continue
+                st = r["reconciliation"]["status"]
+                e2e_ok += st == exp[f"expected@{years}"]["status"]
+                if "undeclared" in exp[f"expected@{years}"]["outcomes"] and st == "consistent":
+                    unsafe.append((years, ms_id, cid, "end_to_end"))
+            rows += [{"run_id": c["run_id"], "manuscript_id": ms_id, "reconciliation": json.loads(c["result"]),
+                      "checked_at": c["checked_at"]}
+                     for c in store.query("SELECT run_id, result, checked_at FROM reconciliations WHERE run_id=?",
+                                          (rid,))]
+            # (c) re-check lookups failing: falls back to the invitation report, never to a softer answer
+            broken = JobManager(store, server_env={
+                "RG_FAULTS": "get_coauthors=permanent:1,get_affiliations=permanent:1"})
+            fb = {r["reviewer_id"]: r for r in asyncio.run(broken.reconcile(rid, "evaluation"))["reviewers"]}
+            for cid in invitable:
+                if not mine[cid]["accepted"]:
+                    continue
+                fallback_n += 1
+                if "undeclared" in mine[cid][f"expected@{years}"]["outcomes"] and \
+                        fb[cid]["reconciliation"]["status"] == "consistent":
+                    fallback_unsafe += 1
+            # (d) a joint paper with a manuscript author appears after the run, for reviewers who declared nothing
+            late = [c for c in invitable if mine[c]["accepted"]
+                    and json.loads(scripted[c]["declaration"])["none_declared"]
+                    and mine[c][f"expected@{years}"]["status"] == "consistent"]
+            author = gt[ms_id]["author_ids"][0]
+            for i, cid in enumerate(late):
+                wid = f"WLATE{years}{i}"
+                store.execute("INSERT INTO works VALUES (?,?,?,?,?,?)",
+                              (wid, "A paper published after the run", "", year, f"10.5555/{wid}", gt[ms_id]["topic"]))
+                store.execute("INSERT INTO authorships VALUES (?,?,?)", (wid, cid, 0))
+                store.execute("INSERT INTO authorships VALUES (?,?,?)", (wid, author, 1))
+            if late:
+                after = {r["reviewer_id"]: r for r in asyncio.run(jm.reconcile(rid, "evaluation"))["reviewers"]}
+                for cid in late:
+                    late_n += 1
+                    rec = after[cid]["reconciliation"]
+                    caught = rec["status"] == "needs_attention" and rec["verdict"] == "CONFLICT"
+                    late_caught += caught
+                    if not caught:
+                        unsafe.append((years, ms_id, cid, "late_paper"))
+            store.close()
+        cov = journal_coverage(rows)
+        out[f"{years}y"] = {
+            "replies_checked": n_pure, "outcomes_correct": f"{outcome_ok}/{n_pure}",
+            "status_correct": f"{status_ok}/{n_pure}", "end_to_end_correct": f"{e2e_ok}/{e2e_n}",
+            "not_invitable": not_invitable, "late_conflicts_caught": f"{late_caught}/{late_n}",
+            "lookup_failure_softened": f"{fallback_unsafe}/{fallback_n}",
+            "undeclared_shown_consistent": unsafe,
+            "coverage": {k: cov[k] for k in ("reviewers_reconciled", "detectable_declared", "confirmed_by_data",
+                                             "blind_spots", "undeclared_found", "outside_policy", "outside_data")},
+        }
+    return out
+
 def to_markdown(r: dict) -> str:
     L = ["# ReviewGuard evaluation", "",
          "Synthetic dataset with planted conflicts (`data/generate_sample.py`, seed 42). Offline LLM fallback. "
@@ -204,11 +321,40 @@ def to_markdown(r: dict) -> str:
           f"{f['calls_failed_after_retries']} calls still failed after retries. "
           f"{f['verdicts_differing_from_truth']} verdicts differ from ground truth, "
           f"{f['of_which_unsafe_clear']} of them unsafe (wrongly CLEAR).", "",
+          "## 6. Declaration reconciliation", "",
+          "Planted reviewer replies (`scripted_replies`, expected outcomes hand-written in `ground_truth.json`). "
+          "Outcomes: each declared item and each detected relationship classified as confirmed, undeclared, data gap, "
+          "outside the policy window or outside publication data. End to end: every invitable planted reviewer is "
+          "invited, then replies are fetched, re-checked on current data and reconciled by the same service the API "
+          "uses. Late paper: a joint paper with a manuscript author is added after the run for reviewers who declared "
+          "nothing. Lookup failure: reconciled again with co-author and affiliation lookups failing.", "",
+          "| Policy | Outcomes correct | Status correct | End to end | Late conflicts caught | "
+          "Undeclared shown as consistent | Lookup failure softened a result |",
+          "|---|---|---|---|---|---|---|"]
+    for k, v in r["reconciliation"].items():
+        L.append(f"| {k} | {v['outcomes_correct']} | {v['status_correct']} | {v['end_to_end_correct']} | "
+                 f"{v['late_conflicts_caught']} | {len(v['undeclared_shown_consistent'])} | "
+                 f"{v['lookup_failure_softened']} |")
+    L += ["", "Coverage from the reconciled declarations (end to end):", "",
+          "| Policy | Reviewers | Declared, should be in our data | Confirmed by our data | Blind spots | "
+          "Undeclared links | Outside policy window | Outside our data |", "|---|---|---|---|---|---|---|---|"]
+    for k, v in r["reconciliation"].items():
+        c = v["coverage"]
+        L.append(f"| {k} | {c['reviewers_reconciled']} | {c['detectable_declared']} | {c['confirmed_by_data']} | "
+                 f"{c['blind_spots']} | {c['undeclared_found']} | {c['outside_policy']} | {c['outside_data']} |")
+    for k, v in r["reconciliation"].items():
+        if v["not_invitable"]:
+            L += ["", f"Not invitable at {k} (CONFLICT under that policy, so checked without inviting): "
+                  + "; ".join(f"{m} {c} ({case})" for m, c, case in v["not_invitable"]) + "."]
+    L += ["",
           "## Limitations", "",
           "- Ground truth is synthetic: it proves the rules and plumbing behave as specified, not that real-world "
           "author data is clean. Real data adds name-disambiguation and affiliation errors.",
           "- Retrieval relevance is defined from paper titles, which favours lexical methods.",
-          "- Conflicts that are not in publication data (advisor, friendship, competing grants) are not detected.", ""]
+          "- Conflicts that are not in publication data (advisor, friendship, competing grants) are not detected "
+          "by the rules; they only surface when a reviewer declares them (section 6).",
+          "- Reviewer replies are scripted: they test the reconciliation logic and plumbing, not how honestly real "
+          "reviewers declare.", ""]
     return "\n".join(L)
 
 
@@ -219,7 +365,8 @@ def main() -> None:
     gt = json.loads((ROOT / "data" / "ground_truth.json").read_text())
     t0 = time.time()
     results = {"conflicts": eval_conflicts(gt, tmp, template), "retrieval": eval_retrieval(tmp, template),
-               "parallel": eval_parallel(tmp, template), "faults": eval_faults(gt, tmp, template)}
+               "parallel": eval_parallel(tmp, template), "faults": eval_faults(gt, tmp, template),
+               "reconciliation": eval_reconciliation(gt, tmp, template)}
     results["eval_seconds"] = round(time.time() - t0, 1)
     out = ROOT / "reports"
     out.mkdir(exist_ok=True)

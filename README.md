@@ -11,13 +11,21 @@ carries its evidence. Nothing is sent until the editor approves, and invitations
 
 Publisher tools such as Elsevier Find Reviewers and Prophy already flag some conflicts. ReviewGuard's edge:
 
-1. **Four verdicts, never a silent pass.** CLEAR / FLAG / UNVERIFIED / CONFLICT. Missing affiliations,
+1. **Declaration reconciliation.** Journals ask reviewers to declare competing interests, and tools detect some
+   conflicts from publication data, but the two are not compared. ReviewGuard compares them: when a reviewer
+   replies, it re-checks them on current data and shows, item by item, what they declared that our data
+   confirms, what our data shows that they did **not** declare, and what they declared that our data is missing.
+   We found no reviewer-finding tool that does this; we have not proven that none exists.
+2. **Measured coverage instead of a confidence score.** Every report says how many of the applicable checks
+   actually ran and what was missing. Across the journal, declarations show how much of what reviewers
+   declare our publication data confirms, and list each blind spot.
+3. **Four verdicts, never a silent pass.** CLEAR / FLAG / UNVERIFIED / CONFLICT. Missing affiliations,
    an ambiguous name, an unresolvable author or a failed lookup gives **UNVERIFIED**, never CLEAR.
-2. **Evidence on every decision.** For example, the shared paper (title, DOI, year), or the shared institution
+4. **Evidence on every decision.** For example, the shared paper (title, DOI, year), or the shared institution
    and its overlap years.
-3. **Policy as config.** The 3- or 5-year window, second-degree co-authorship and free-mail domains live in
+5. **Policy as config.** The 3- or 5-year window, second-degree co-authorship and free-mail domains live in
    `config/policy.yaml` and can be overridden per run.
-4. **Suggested-reviewer integrity check.** This catches the fake-reviewer-email pattern behind many peer-review
+6. **Suggested-reviewer integrity check.** This catches the fake-reviewer-email pattern behind many peer-review
    fraud retractions.
 
 ## Quick start
@@ -132,6 +140,40 @@ the UI without overwriting the committed screenshots.
 Mobile: ![Queue](design/screenshots/mobile-01-queue.png) ![Review](design/screenshots/mobile-09-review-selected.png)
 ![Dossier](design/screenshots/mobile-08-dossier-matrix-override.png)
 
+## Declaration reconciliation and coverage
+
+A run ends when invitations are sent; replies come later. When a reviewer accepts, they declare their competing
+interests as structured items: a type (co-authorship, institution, advisor/student, family, personal, financial,
+other), which manuscript author, an optional year and a note. The editor records a reply on the Invitations page
+(or the demo inbox delivers a scripted one), then **Check replies**:
+
+1. fetches replies through editorial-mcp (`list_reviewer_responses`);
+2. re-checks each accepting reviewer, and the manuscript authors, **on current data**, without touching the run's
+   own reports;
+3. compares the declaration with what rules R1-R4 found (`app/conflict/reconcile.py`, pure, no LLM).
+
+| Outcome | Meaning | Counts as |
+|---|---|---|
+| Confirmed | Declared, and our data shows the same relationship with the same author | consistent |
+| Undeclared | Our data shows it, the reviewer did not declare it | **needs attention** |
+| Data gap | Declared, publication data should show it, the checks did not (`not_found`) or could not run (`check_skipped`) | blind spot |
+| Outside policy window | Declared, but older than the policy window, so the rules do not look for it | not a gap |
+| Outside our data | Advisor, family, personal, financial, other: publication data cannot show it | recorded only |
+
+Safety rules:
+
+- A reviewer who names the wrong author cannot hide the real link: the real one stays undeclared.
+- If a re-check lookup fails, the declaration is compared with the invitation-time report, and the result says so.
+  A failed lookup can never turn "needs attention" into "consistent".
+- A paper published after the run is found by the re-check: the reviewer is shown as an undeclared CONFLICT, with
+  the verdict change since invitation.
+- Declaration notes are untrusted text: scanned for prompt injection, reported, never obeyed.
+
+**Coverage** (`app/conflict/coverage.py`) is counts, not a percentage: per reviewer, how many applicable checks
+ran (skips for missing data count against it; checks disabled by policy or not applicable do not); per run, how
+many vetted and invited reviewers were checked completely; per journal (`GET /api/coverage`, Audit page), how many
+declared co-authorships and institutions our data confirmed, and every blind spot.
+
 ## Architecture
 
 ```
@@ -216,6 +258,8 @@ UNVERIFIED need an explicit, audited editor override.
 | Server stopped mid-run | On startup, runs left `running`/`pending` are marked failed and can be resumed | `test_ui_backend.py::test_runs_interrupted_by_a_restart_become_resumable` |
 | Loop | Widening capped | `test_workflow.py::test_widen_loop_is_bounded` |
 | Double approval or retry | One invitation only | `test_mcp.py::test_send_invitation_is_idempotent`, `test_workflow.py::test_second_run_same_manuscript_does_not_duplicate_invites` |
+| Re-check lookup fails during reconciliation | Compared with the invitation-time report, never a softer result | `test_reconciliation_service.py::test_lookup_failure_on_recheck_falls_back_to_the_invitation_report` |
+| Paper published after the run | Re-check finds it: undeclared CONFLICT, verdict change reported | `test_reconciliation_service.py::test_paper_published_after_the_run_is_caught_by_the_recheck` |
 | Reviewer reply retried | First reply on file wins; invalid declarations rejected, not retried | `test_responses.py::test_record_response_is_validated_and_idempotent`, `test_responses.py::test_invalid_replies_are_rejected_without_retry` |
 | LLM timeout, 429, malformed JSON, auth error | Retry, repair, fallback, breaker | `test_llm.py` |
 | Prompt injection in manuscript | Detected and warned; no effect on verdicts | `test_workflow.py::test_prompt_injection_has_no_effect` |
@@ -240,6 +284,12 @@ On the synthetic dataset (8 manuscripts, 538 authors, 1,789 papers, 37 planted c
   It is kept as the default for robustness on real, noisier text, but this dataset doesn't show an
   improvement.
 
+- **Declaration reconciliation** (section 6 of `scripts.evaluate`; 12 planted replies, 3- and 5-year windows):
+  outcomes and statuses correct for 12 of 12 replies at both windows; end to end through the service 13/13 (3 y)
+  and 11/11 (5 y; two reviewers are CONFLICT at 5 years and cannot be invited); papers published after the run
+  caught 2/2 and 1/1; a failing re-check lookup softened 0 results; **0 undeclared links shown as consistent**.
+  Of 5 declared co-authorships/institutions our data should show, it confirmed 2: 3 blind spots, as planted.
+
 Read these honestly: 100% on planted cases shows the rules and plumbing do what they specify. It does not
 show that real-world author data is clean.
 
@@ -261,7 +311,10 @@ show that real-world author data is clean.
 ## Limitations
 
 - Conflicts outside publication data (advisor, friendship, competing grants, personal disputes) can't be
-  detected. Reviewers must still self-declare.
+  detected by the rules. They surface only when a reviewer declares them; ReviewGuard records and compares those
+  declarations, but cannot check them.
+- Reviewer replies in the demo are scripted. They test the reconciliation logic, not how honestly real reviewers
+  declare. Coverage numbers become meaningful only with real replies over time.
 - Name disambiguation is only as good as the source data. The same-name rule reduces the risk but doesn't
   remove it.
 - The sample data is synthetic. The OpenAlex ingester exists but was not run in the build environment.

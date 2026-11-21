@@ -25,14 +25,13 @@ from app.schemas import (  # noqa: E402
     FindAuthorsResult, MatchedWork, SearchExpertsResult,
 )
 from data.generate_sample import name_key  # noqa: E402
-from mcp_servers.authors_mcp.expertise import ExpertiseIndex  # noqa: E402
 from mcp_servers.faults import inject  # noqa: E402
 
 logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
 mcp = MCPServer("authors-mcp", instructions="Scholarly author data: expertise search, co-authorship, affiliations.",
                 log_level="WARNING")
 
-_index: ExpertiseIndex | None = None
+_index = None  # ExpertiseIndex, built on the first search (scikit-learn is imported only then)
 _index_lock = threading.Lock()
 
 
@@ -43,10 +42,12 @@ def _db() -> sqlite3.Connection:
     return connect(path)
 
 
-def _get_index() -> ExpertiseIndex:
+def _get_index():
+    """Build the expertise index on first use. Lookups (vetting, re-checks) never pay for scikit-learn."""
     global _index
     with _index_lock:
         if _index is None:
+            from mcp_servers.authors_mcp.expertise import ExpertiseIndex
             conn = _db()
             try:
                 _index = ExpertiseIndex(conn)

@@ -109,32 +109,56 @@ class Toolbox:
         self._stack = AsyncExitStack()
 
     async def __aenter__(self) -> "Toolbox":
+        """Start every server at the same time (each one is a Python process that takes ~2 s to import), and
+        keep each connection open in its own task until the Toolbox closes."""
         await self._stack.__aenter__()
         import os
         env = {**os.environ, **self.env, "RG_DB_PATH": str(self.settings.db_path),
                "RG_OUTBOX_DIR": str(self.settings.outbox_dir), "PYTHONPATH": str(ROOT)}
+        self._closing = anyio.Event()
+        tg = await self._stack.enter_async_context(anyio.create_task_group())
+        ready = []
         for spec in self.servers:
             conn = _Conn(spec, sem=asyncio.Semaphore(self.concurrency),
                          limiter=RateLimiter(self.settings.tool_rate_per_s, burst=20))
             self.conns[spec.name] = conn
-            params = StdioServerParameters(command=sys.executable, args=["-m", spec.module], env=env, cwd=str(ROOT))
-            try:
-                client = await self._stack.enter_async_context(Client(params))
-                with anyio.fail_after(20):
-                    listed = await client.list_tools()
-                conn.client = client
-                for t in listed.tools:
-                    conn.tools[t.name] = {"description": t.description, "input_schema": t.input_schema}
-                    self.tool_owner[t.name] = spec.name
-                self.tracer.emit("mcp_connected", None, server=spec.name, tools=sorted(conn.tools))
-            except BaseException as exc:  # noqa: BLE001 - a dead server must not kill the run
-                if isinstance(exc, (KeyboardInterrupt, SystemExit)):
-                    raise
-                conn.error = f"{type(exc).__name__}: {str(exc)[:200]}"
-                self.tracer.emit("mcp_unavailable", None, server=spec.name, error=conn.error)
+            ev = anyio.Event()
+            ready.append(ev)
+            tg.start_soon(self._hold, spec, conn, env, ev)
+        for ev in ready:
+            await ev.wait()
+        for spec in self.servers:  # register tools in a stable order (first server wins a name clash)
+            for name in self.conns[spec.name].tools:
+                self.tool_owner.setdefault(name, spec.name)
         return self
 
+    async def _hold(self, spec: ServerSpec, conn: "_Conn", env: dict, ready: anyio.Event) -> None:
+        """Owns one server's connection. Never raises: a dead server must not cancel the run."""
+        params = StdioServerParameters(command=sys.executable, args=["-m", spec.module], env=env, cwd=str(ROOT))
+        try:
+            async with Client(params) as client:
+                with anyio.fail_after(20):
+                    listed = await client.list_tools()
+                for t in listed.tools:
+                    conn.tools[t.name] = {"description": t.description, "input_schema": t.input_schema}
+                conn.client = client
+                self.tracer.emit("mcp_connected", None, server=spec.name, tools=sorted(conn.tools))
+                ready.set()
+                await self._closing.wait()
+        except anyio.get_cancelled_exc_class():
+            raise
+        except BaseException as exc:  # noqa: BLE001 - startup failure or a crash while shutting down
+            if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                raise
+            if not ready.is_set():
+                conn.error = f"{type(exc).__name__}: {str(exc)[:200]}"
+                conn.client = None
+                self.tracer.emit("mcp_unavailable", None, server=spec.name, error=conn.error)
+        finally:
+            ready.set()
+
     async def __aexit__(self, *exc: Any) -> None:
+        self._closing.set()
         try:
             await self._stack.__aexit__(*exc)
         except BaseException:  # noqa: BLE001 - shutting down a crashed stdio child can raise; ignore
