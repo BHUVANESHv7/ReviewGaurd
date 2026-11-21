@@ -184,6 +184,9 @@ def main_flow(s: Shooter, base: str) -> None:
 
     page.goto(base + "/#/audit")
     page.wait_for_selector("table.data")
+    # The override and its justification must be visible on the Audit trail screen.
+    page.wait_for_selector("text=1 override:")
+    page.get_by_text(JUSTIFICATION, exact=False).first.wait_for()
     s.shot("audit")
 
     page.goto(base + "/#/policy")
