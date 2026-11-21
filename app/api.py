@@ -236,9 +236,6 @@ async def get_run(request: Request):
 async def approve_run(request: Request):
     rid = request.path_params["rid"]
     body = await _body(request, ApproveRequest)
-    missing = body.justification_errors()
-    if missing:
-        return _err(422, "every override needs a justification", missing)
     jobs: JobManager = request.app.state.jobs
     jobs.approve(rid, body)
     jobs.start(rid)

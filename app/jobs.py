@@ -107,6 +107,9 @@ class JobManager:
             raise RunError(f"run {run_id} not found", 404)
         if row["status"] not in ("awaiting_approval", "completed_with_errors"):
             raise RunError(f"run is {row['status']}; approval only allowed when awaiting_approval", 409)
+        missing = req.justification_errors()  # every override needs a written reason (>= MIN_JUSTIFICATION chars)
+        if missing:
+            raise RunError(json.dumps(missing), 422)
         state, next_node = Runner.latest(self.store, run_id)
         reports = state.get("reports", {})
         problems = []

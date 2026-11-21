@@ -64,7 +64,10 @@ def test_approval_sends_once_and_rejects_conflicts(env):
     with pytest.raises(RunError, match="override"):
         jm.approve(rid, ApproveRequest(reviewer_ids=[flag_id]))
     top = [s["author_id"] for s in v["shortlist"][:2]]
-    jm.approve(rid, ApproveRequest(reviewer_ids=top + [flag_id], override_ids=[flag_id]))
+    with pytest.raises(RunError, match="justification"):
+        jm.approve(rid, ApproveRequest(reviewer_ids=top + [flag_id], override_ids=[flag_id]))
+    jm.approve(rid, ApproveRequest(reviewer_ids=top + [flag_id], override_ids=[flag_id],
+                                   justifications={flag_id: "Overlap is old and in a different department."}))
     asyncio.run(jm.execute(rid))
     v = run_view(store, rid)
     assert v["status"] == "completed" and len(v["invitations"]) == 3

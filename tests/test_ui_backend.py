@@ -9,7 +9,7 @@ import requests
 import yaml
 
 from app.conflict.rules import CandidateData, evaluate
-from app.jobs import STEPS, run_view
+from app.jobs import STEPS, RunError, run_view
 from app.schemas import ApproveRequest, AuthorRecord, MatchedWork, Policy
 from tests.conftest import ROOT
 from tests.test_api import server, wait  # noqa: F401  (fixture reuse)
@@ -113,6 +113,34 @@ def test_justification_errors_unit():
     assert req.justification_errors()[0]["loc"] == ["justifications", "B"]
     ok = ApproveRequest(reviewer_ids=["B"], override_ids=["B"], justifications={"B": "Different lab since 2019."})
     assert ok.justification_errors() == []
+
+
+def test_job_manager_rejects_override_without_justification(env):
+    store, jm, rid, v = run_to_gate(env)
+    flag = v["categories"]["needs_judgment"][0]
+    for just in ({}, {flag: "too short"}, {flag: "          x         "}):
+        with pytest.raises(RunError) as e:
+            jm.approve(rid, ApproveRequest(reviewer_ids=[flag], override_ids=[flag], justifications=just))
+        assert e.value.status == 422 and "justification" in str(e.value)
+    assert run_view(store, rid)["status"] == "awaiting_approval" and run_view(store, rid)["approval"] is None
+    assert store.one("SELECT COUNT(*) n FROM audit_log")["n"] == 0
+
+
+def test_audit_api_lists_overrides_with_justifications(http):
+    rid = requests.post(http + "/api/runs", json={"manuscript_id": "MS-001"}).json()["run_id"]
+    v = wait(http, rid)
+    flags = v["categories"]["needs_judgment"][:2]
+    why = {flags[0]: "Shared institution ended in 2024; different department.",
+           flags[1]: "Free-mail address verified by phone with the reviewer."}
+    r = requests.post(f"{http}/api/runs/{rid}/approve", json={
+        "reviewer_ids": flags, "override_ids": flags, "editor": "Auditor", "note": "audit test", "justifications": why})
+    assert r.status_code == 202
+    wait(http, rid, ("completed", "completed_with_errors", "failed"))
+    audit = requests.get(http + "/api/audit?limit=5").json()
+    appr = next(a for a in audit if a["action"] == "approved")
+    assert appr["actor"] == "Auditor" and appr["details"]["run_id"] == rid
+    assert sorted(appr["details"]["override_ids"]) == sorted(flags)
+    assert appr["details"]["justifications"] == why and appr["details"]["note"] == "audit test"
 
 
 def test_justification_stored_in_state_and_audit(env):
