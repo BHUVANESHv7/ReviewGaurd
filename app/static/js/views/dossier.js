@@ -33,7 +33,7 @@ function checkRow(c, rep) {
   const label = c.status === "pass" ? "Pass" : c.status === "skipped" ? "Skipped" : v === "OVERLOADED" ? "Over" : v.charAt(0) + v.slice(1).toLowerCase();
   const ic = c.status === "pass" ? "check" : c.status === "skipped" ? "chevronRight" : VERDICT_ICON[v];
   return html`<li class="${c.status === "hit" ? `hit-row v-${v}` : c.status === "skipped" ? "skip-row" : ""}">
-    <span class="rs ${c.status === "hit" ? `hit v-${v}` : c.status}">${icon(ic)}${c.rule_id} ${label}</span>
+    <span class="rs ${c.status === "hit" ? `rs-hit v-${v}` : c.status}">${icon(ic)}${c.rule_id} ${label}</span>
     <div class="stack-xs"><span class="rt">${RULES[c.rule_id]?.title || c.rule_id}</span><span class="rd">${c.summary}</span></div>
   </li>`;
 }

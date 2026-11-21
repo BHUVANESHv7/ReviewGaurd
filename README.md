@@ -35,7 +35,8 @@ Command line, no server needed:
 python -m scripts.run_demo MS-001             # runs until the approval gate
 python -m scripts.run_demo MS-001 --years 5   # 5-year co-authorship policy
 python -m scripts.run_demo MS-001 --approve 2 # approve the top 2 and send (mock outbox: data/outbox/)
-python -m pytest -q                           # 48 tests: unit, MCP integration, workflow, HTTP
+python -m pytest -q                           # 64 tests: unit, MCP integration, workflow, HTTP
+python -m scripts.ui_screenshots              # drives the UI in headless Chromium -> design/screenshots/
 python -m scripts.evaluate                    # writes reports/evaluation.md
 ```
 
@@ -51,10 +52,74 @@ export RG_OPENAI_BASE_URL=http://localhost:11434/v1 RG_OPENAI_MODEL=llama3.1   #
 (needs network and a free OpenAlex key; see the note in that file: it was written but not run in the build
 environment).
 
+## Editor UI
+
+A single-page app in `app/static/` built from the Stitch design (`design/stitch/`). It has no build step and no
+framework: plain HTML, hand-written CSS (the DESIGN.md tokens as custom properties) and vanilla ES modules, served at
+`/` and `/static`. Google Fonts load when online; every font stack has a system fallback, and the icons are inline
+SVG, so the app works offline. Avatars are initials, never photos.
+
+| Route | Screen |
+|---|---|
+| `#/queue` | Manuscripts with their latest run: stat tiles, search, status filters, one action per status (Start, Watch live run, Review candidates, Resume, View invitations) |
+| `#/manuscripts/new` | New manuscript: repeatable authors and suggested reviewers, inline validation (client-side, plus the server's 422 `details`) |
+| `#/manuscripts/{id}` | Abstract, authors, suggested reviewers, per-run policy controls (3-, 5- or N-year window, sent as `policy_overrides`), previous runs |
+| `#/runs/{id}` | Live pipeline over SSE (reconnects with `?after=`): 8-step stepper with durations, topic chips with their provider, widen and injection banners, verdict counters, vetting ledger, execution telemetry. Moves to Review at the approval gate. A failed run shows the step it stopped at and a Resume button |
+| `#/runs/{id}/review` | Shortlist matrix; Recommended (score split into expertise and availability, reason, matched papers, load); Needs judgement (each override needs a written justification); Clear but overloaded; Hard conflicts (locked); sticky approval bar; a confirmation dialog that lists exactly who gets emailed |
+| `#/runs/{id}/candidates/{cid}` | Reviewer dossier (side panel on desktop, full screen on mobile): verdict, profile, matched papers with similarity, evidence with DOI links, an 8-row verification matrix (pass / hit / skipped), override decision |
+| `#/runs/{id}/invitations` | Created vs already sent ("no duplicate email was sent"), send errors, approval record |
+| `#/runs/{id}/report` | Totals, an SVG chart of time per step, tool table (calls, latency, retries, failures), LLM table (tokens, cost), event timeline |
+| `#/policy` | Every Policy field with plain-English help (writes `config/policy.yaml`, audited) |
+| `#/audit` | Approvals with override justifications, invitation batches, policy changes |
+
+Layouts: desktop (≥ 1025 px) has a sidebar and a 12-column grid with two-pane screens; tablet has an icon rail and
+6 columns; mobile (< 768 px) has a bottom tab bar and a sticky action bar. Accessibility: semantic landmarks, a skip
+link, visible focus, focus moved to each new page's heading, focus-trapped dialogs that close on Esc, an `aria-live`
+region for streaming updates, and verdicts always shown as icon plus text. All server data passes through an
+escaping `html` template tag before it reaches the DOM.
+
+The UI shows only data the backend returns. Rules are deterministic, so there are no confidence percentages: every
+verdict shows its evidence instead.
+
+### API endpoints added for the UI
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/manuscripts` | Each manuscript with its author names and `latest_run` (id, status, updated_at, verdict counts, error, step) |
+| `GET /api/runs?manuscript_id=` | Runs of one manuscript, with verdict counts and window |
+| `GET /api/runs/{rid}` | Adds `progress` = {current_node, step_index 1-8, total_steps, vetted, total_candidates, node_ms} and `injection_detected` |
+| `GET /api/runs/{rid}/candidates/{cid}` | Candidate, conflict report (with `checks` and `profile`), rank, category, approval/invitation state (404 if absent) |
+| `POST /api/runs/{rid}/approve` | Now takes `justifications: {id: text}`; every id in `override_ids` needs ≥ 10 characters, else 422 with `details` |
+| `GET /api/audit?limit=100` | Audit log, newest first |
+| `PUT /api/policy[?editor=]` | Validates with the Policy model, writes `config/policy.yaml`, audits the change set |
+
+Each `ConflictReport` now carries `checks` (one `RuleCheck` per rule R1-R8 with status `pass`, `hit` or `skipped`,
+plus a summary; e.g. R2/R3 are skipped when there is no affiliation, R7 when the person was not author-suggested) and
+`profile` (ORCID, email domain, affiliations with years, papers indexed, matched works), built from data the Conflict
+Checker already fetches. The justification rule is enforced at the HTTP layer, so scripts that call `JobManager.approve`
+directly keep working. Justifications are stored in the run's approval state and in the audit log.
+
+### Screenshots
+
+`python -m scripts.ui_screenshots` runs the whole flow at 1440×900 and 390×844 against fresh databases. It goes
+queue → MS-001 → 3-year run → live pipeline → review → dossier → override a FLAG with a justification → approve →
+invitations → report → audit → policy, then MS-001 with a 5-year window, MS-007 (unresolved author: empty
+shortlist with an explanation), MS-008 (injection banner), and a run started with `RG_CRASH_BEFORE=rank_candidates`
+that is then resumed. It fails on any console error, page error or horizontal overflow.
+
+| | |
+|---|---|
+| ![Queue](design/screenshots/desktop-01-queue.png) | ![Failed run with Resume](design/screenshots/desktop-19-failed-run.png) |
+| ![Review](design/screenshots/desktop-09-review-selected.png) | ![Dossier](design/screenshots/desktop-08-dossier-matrix-override.png) |
+| ![Confirm](design/screenshots/desktop-10-approve-confirm.png) | ![Report](design/screenshots/desktop-12-report.png) |
+
+Mobile: ![Queue](design/screenshots/mobile-01-queue.png) ![Review](design/screenshots/mobile-09-review-selected.png)
+![Dossier](design/screenshots/mobile-08-dossier-matrix-override.png)
+
 ## Architecture
 
 ```
- Editor dashboard (app/static/index.html)
+ Editor UI (app/static/: index.html, css/, js/ ES modules)
         │ REST + SSE
  Starlette API (app/api.py) ── JobManager (app/jobs.py): background runs, status, approval, resume
         │
@@ -190,11 +255,11 @@ app/            api.py, jobs.py, config.py, db.py, schemas.py, llm.py, mcp_clien
   agents/       topic_extractor, candidate_finder, conflict_checker, invitation_ranker
   conflict/     rules.py (R1-R8), policy.py
   graph/        engine.py (runtime), workflow.py (nodes and edges)
-  static/       index.html (dashboard)
+  static/       index.html, css/app.css, js/ (app.js router, api.js, util.js, views/)
 mcp_servers/    authors_mcp/ (server + expertise index), editorial_mcp/, faults.py
 data/           generate_sample.py, ingest_openalex.py, ground_truth.json
 config/         policy.yaml
-scripts/        run_demo.py, evaluate.py
-tests/          test_rules, test_llm, test_mcp, test_workflow, test_api
+scripts/        run_demo.py, evaluate.py, ui_screenshots.py
+tests/          test_rules, test_llm, test_mcp, test_workflow, test_api, test_ui_backend
 reports/        evaluation.md / .json
 ```

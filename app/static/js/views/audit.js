@@ -43,17 +43,17 @@ export async function render(ctx) {
   }
   mount(main, html`
   <header class="page-head">
-    <div class="eyebrow"><span class="label">Immutable record</span><span class="label-sm">· newest first · ${plural(rows.length, "entry", "entries")}</span></div>
+    <div class="eyebrow"><span class="label">Audit trail</span><span class="label-sm">· newest first · ${plural(rows.length, "entry", "entries")}</span></div>
     <h1 class="t-xl">Audit log</h1>
     <p class="muted body-lg">Every approval (with override justifications), every invitation batch and every policy change.</p>
   </header>
-  ${rows.length ? html`<div class="table-wrap"><table class="data">
+  ${rows.length ? html`<div class="table-wrap"><table class="data cards">
     <caption class="sr-only">Audit entries</caption>
     <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Action</th><th scope="col">Details</th></tr></thead>
     <tbody>${rows.map((a) => {
       const m = ACTIONS[a.action] || { label: a.action, cls: "v-NEUTRAL", icon: "info" };
-      return html`<tr><td class="nowrap mono body-sm">${fmtTime(a.ts)}</td><td>${a.actor}</td>
-        <td><span class="badge ${m.cls}">${icon(m.icon)}${m.label}</span></td><td>${details(a)}</td></tr>`;
+      return html`<tr><td class="nowrap mono body-sm" data-label="When">${fmtTime(a.ts)}</td><td data-label="Who">${a.actor}</td>
+        <td><span class="badge ${m.cls}">${icon(m.icon)}${m.label}</span></td><td class="wrap-any">${details(a)}</td></tr>`;
     })}</tbody></table></div>`
     : emptyState("No audit entries yet", "Approvals, invitations and policy changes will be listed here.")}`);
 }

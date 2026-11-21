@@ -153,11 +153,34 @@ export async function render(ctx) {
     (add ? rows[rows.length - (list === "authors" ? 3 : 2)] : main.querySelector(`[data-add="${list}"]`))?.focus();
   }
 
+  // Same limits as CreateManuscript in app/schemas.py; the server re-validates (422) regardless.
+  function validate(b) {
+    const errs = [];
+    const add = (loc, msg) => errs.push({ loc, msg });
+    const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (b.id && !/^[A-Za-z0-9_-]{1,40}$/.test(b.id)) add(["id"], "Use 1-40 letters, digits, - or _");
+    if (b.title.length < 5) add(["title"], "Title needs at least 5 characters");
+    if (b.abstract.length < 50) add(["abstract"], `Abstract needs at least 50 characters (${b.abstract.length} so far)`);
+    if (b.submitted_year < 1990 || b.submitted_year > 2100) add(["submitted_year"], "Year must be between 1990 and 2100");
+    if (b.keywords.length > 15) add(["keywords"], "At most 15 keywords");
+    b.authors.forEach((a, i) => {
+      if (a.name.length < 2) add(["authors", i, "name"], "Author name needs at least 2 characters");
+      if (a.email && !email.test(a.email)) add(["authors", i, "email"], "Not a valid email address");
+    });
+    b.suggested_reviewers.forEach((r, i) => {
+      if (r.name.length < 2) add(["suggested_reviewers", i, "name"], "Name needs at least 2 characters");
+      if (!email.test(r.email)) add(["suggested_reviewers", i, "email"], "A valid email is required for suggested reviewers");
+    });
+    return errs;
+  }
+
   async function onSubmit(e) {
     e.preventDefault();
     const form = e.target;
     const body = snapshot();
     if (!body.id) delete body.id;
+    const local = validate(body);
+    if (local.length) { showErrors(local, null); return; }
     const btn = form.querySelector("[type=submit]");
     btn.disabled = true;
     btn.setAttribute("aria-busy", "true");

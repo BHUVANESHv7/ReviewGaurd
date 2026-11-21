@@ -283,7 +283,6 @@ export async function render(ctx) {
       case "status":
         refreshSoon();
         if (s.live) announce(`Run status: ${d.status}`);
-        if (d.status === "running" || d.status === "pending") s.live = true;
         break;
       case "warning":
         refreshSoon();

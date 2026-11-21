@@ -139,7 +139,7 @@ This design system embodies scholarly rigor, unflinching precision, and intellec
 
 The aesthetic style merges **Modern Editorial Precision** with **Functional Data Density**:
 - **Pristine Academic Authority:** High legibility, crisp structural rules, and measured editorial contrast evoke the gravitas of premier university presses.
-- **Analytical Intelligence:** Information is organized with surgical discipline, allowing editors to digest intricate institutional histories, co-authorship graphs, and financial ties in seconds.
+- **Analytical Intelligence:** Information is organized with surgical discipline, allowing editors to digest intricate institutional histories and co-authorship evidence in seconds.
 - **Calm, High-Trust Demeanor:** Avoids sensationalist alerts; instead, it presents investigative findings with absolute neutrality, robust verification trails, and contextual citations.
 
 ## Colors
@@ -152,11 +152,11 @@ The palette employs a deep Oxford navy foundation (`#132338`) paired with neutra
   - Subdued / Inactive Borders: `#DDE2E8`
   - Neutral Secondary Slate: `#505A69`
 - **Verdict & Status Palettes:**
-  - **CLEAR (Emerald):** `#0D7A5F` (Surface: `#EDF7F4`, Border: `#B8E3D7`) — Denotes zero detected co-authorships, grant alignments, or institutional conflicts.
-  - **FLAG (Amber-Orange):** `#D96B00` (Surface: `#FFF5EA`, Border: `#FCD8B0`) — Indicates proximity thresholds (e.g., departmental overlap within 36 months).
-  - **CONFLICT (Ruby Red):** `#C23338` (Surface: `#FDF1F2`, Border: `#F6BEC2`) — Hard disqualifier (e.g., active co-PI, recent advisor-advisee relationship).
-  - **UNVERIFIED (Violet/Slate):** `#5E5B94` (Surface: `#F4F3F9`, Border: `#D5D2E8`) — Missing ORCID data, ambiguous identity resolution, or unindexed preprint claims.
-  - **OVERLOADED (Academic Blue):** `#1E65B8` (Surface: `#EFF5FC`, Border: `#BDD6F5`) — Editorial load ceiling exceeded (≥3 active assignments or overdue queues).
+  - **CLEAR (Emerald):** `#0D7A5F` (Surface: `#EDF7F4`, Border: `#B8E3D7`) — No rule fired: no recent co-authorship (R1), no shared current or recent institution (R2, R3), no shared recent co-authors (R4), not an author (R5), data complete (R6), suggested email checks out (R7).
+  - **FLAG (Amber-Orange):** `#D96B00` accent, `#A65200` for text (Surface: `#FFF5EA`, Border: `#FCD8B0`) — Needs editor judgement: shared an institution with an author within the policy window (R3), shares ≥ N recent co-authors with an author (R4), or an author-suggested reviewer with a free-mail or mismatched email domain (R7). Inviting requires an override with a written justification.
+  - **CONFLICT (Ruby Red):** `#C23338` (Surface: `#FDF1F2`, Border: `#F6BEC2`) — Hard disqualifier, never overridable: co-authored with a manuscript author within the policy window (R1), same current institution (R2), or is a manuscript author (R5).
+  - **UNVERIFIED (Violet/Slate):** `#5E5B94` (Surface: `#F4F3F9`, Border: `#D5D2E8`) — Data missing or ambiguous (R6): person not found, no affiliation on record, same-name record without ORCID, a failed lookup, or an unresolved manuscript author. Never treated as CLEAR.
+  - **OVERLOADED (Academic Blue):** `#1E65B8` (Surface: `#EFF5FC`, Border: `#BDD6F5`) — A badge, not a verdict (R8): active reviews at or above the policy limit (default 3). Shown but not ranked.
 
 All verdict tokens meet WCAG AAA contrast ratios against their respective tint backgrounds for rapid scanning on mobile and desktop viewports.
 
@@ -166,7 +166,7 @@ The typographic hierarchy utilizes a deliberate tripartite structure:
 
 1. **Newsreader (Editorial & Headlines):** Infuses traditional journal gravitas into paper titles, candidate reviewer names, and section partitions. It maintains authentic editorial warmth without sacrificing crisp digital execution.
 2. **Source Sans 3 (Primary Interface & Body):** A humanist grotesque optimized for dense academic reading, conflict explanations, and editorial notes. It remains open and legible at small sizes on touchscreens.
-3. **JetBrains Mono (Systematic & Evidence Data):** Carries all technical metadata, including rule references (`R1`–`R8`), confidence scores (`98.4%`), DOI strings, ORCID IDs, and timestamps. Its fixed metric prevents horizontal jitter during asynchronous vetting scans.
+3. **JetBrains Mono (Systematic & Evidence Data):** Carries all technical metadata, including rule references (`R1`–`R8`), expertise and similarity scores, DOI strings, ORCID IDs, and timestamps. Its fixed metric prevents horizontal jitter during asynchronous vetting scans.
 
 ## Layout & Spacing
 
@@ -207,7 +207,7 @@ The design uses **Soft (Level 1)** geometric boundaries to preserve an orderly, 
 - *Layout:* Rendered with `label-md` in `JetBrains Mono`, 4px padding-y, 8px padding-x, and unified 1px border.
 
 ### Micro-Chips for Rules (R1–R8)
-- Compact, monospaced indicators denoting automated heuristics (e.g., `R1: Direct Co-author ≤48m`, `R3: Same Department`, `R6: Shared Grant funding`).
+- Compact, monospaced indicators denoting automated heuristics (e.g., `R1 · Recent co-author`, `R3 · Shared institution`, `R6 · Data missing`). Rules are deterministic code, so chips never carry a confidence value.
 - Default: `#F1F3F5` background, `#505A69` text, `0.25rem` radius.
 - Triggered: Matches the status tint of the highest severity finding triggered by that rule.
 - Interactive: Tapping on mobile or hovering on desktop reveals a bottom drawer or tooltip with specific evidentiary metadata.
@@ -215,10 +215,10 @@ The design uses **Soft (Level 1)** geometric boundaries to preserve an orderly, 
 ### Evidence Callouts & DOI Citations
 - Encased in a `space-md` padded container with a 2px left border keyed to the verdict level.
 - Co-authored manuscript titles are set in `Source Sans 3` semi-bold italic, accompanied by interactive DOI chips styled with a monospaced font and an external link indicator.
-- Includes confidence meters: a fractional or percentage label (e.g., `CONFIDENCE: 99.2%`) paired with a 2px tall track bar indicating algorithm certainty.
+- Shows the evidence itself instead of a confidence value: the paper title, year and DOI, or the institution and its overlap years.
 
 ### Tabular Cards & Candidate Dossiers
-- Bordered modular containers displaying the candidate's name in `headline-sm` (`Newsreader`), current institution, h-index, and current queue load.
+- Bordered modular containers displaying the candidate's name in `headline-sm` (`Newsreader`), current institution, ORCID, papers indexed, and current review load.
 - Desktop presents a synchronized multi-column grid; mobile automatically stacks metadata and expands the interactive hit target to 48px minimum for tap-driven evaluation.
 
 ### Form Inputs & Checkboxes
