@@ -139,9 +139,11 @@ async def run(ctx: RunContext, ms: ManuscriptContext, candidates: list[Candidate
             reports[c.author_id] = rep
             ctx.store.execute("INSERT OR REPLACE INTO conflict_reports VALUES (?,?,?,?)",
                               (ctx.run_id, c.author_id, rep.verdict.value, rep.model_dump_json()))
+            current = [a.name for a in (rep.profile.affiliations if rep.profile else []) if a.end_year is None]
             ctx.tracer.emit("candidate_vetted", "conflict_checker", candidate=c.author_id, name=c.name,
                             verdict=rep.verdict.value, rules=[h.rule_id for h in rep.hits],
-                            overloaded=rep.overloaded)
+                            overloaded=rep.overloaded, institution=current[0] if current else None,
+                            active_reviews=rep.active_reviews)
 
     todo = [c for c in candidates if c.author_id not in already or _lookup_failed(already[c.author_id])]
     await asyncio.gather(*(vet(c) for c in todo))

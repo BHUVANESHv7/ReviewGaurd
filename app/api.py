@@ -209,6 +209,10 @@ async def get_candidate(request: Request):
     state = json.loads(row["state"]) if row["state"] else {}
     cand = state.get("candidates", {}).get(cid)
     rep = state.get("reports", {}).get(cid)
+    if rep is None:  # vetted, but the vet node has not checkpointed yet (run still in progress)
+        row = request.app.state.store.one("SELECT report FROM conflict_reports WHERE run_id=? AND candidate_id=?",
+                                          (rid, cid))
+        rep = json.loads(row["report"]) if row else None
     if cand is None and rep is None:
         raise RunError(f"candidate {cid} not found in run {rid}", 404)
     ranked = next((s for s in state.get("shortlist", []) if s["author_id"] == cid), None)
