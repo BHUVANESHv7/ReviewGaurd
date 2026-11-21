@@ -9,7 +9,9 @@
    after the run, re-check lookups failing, and the coverage it yields.
 
 Writes reports/evaluation.md and reports/evaluation.json.
-    python -m scripts.evaluate
+    python -m scripts.evaluate                        # small dataset (default)
+    python -m scripts.evaluate --dataset realistic    # realistic dataset, scored by the independent oracle
+                                                      # -> reports/evaluation_realistic.md / .json
 """
 from __future__ import annotations
 
@@ -358,7 +360,248 @@ def to_markdown(r: dict) -> str:
     return "\n".join(L)
 
 
+# ======================================================================= realistic ==
+REALISTIC_SEED, REALISTIC_AUTHORS = 42, 5000
+CATEGORIES = ["correct", "safe_imprecise", "downgraded", "upgraded", "unsafe_miss", "false_alarm", "cautious",
+              "imprecise"]
+
+
+def eval_realistic(tmp: Path, limit: int | None = None) -> dict:
+    from app.config import get_settings
+    from app.db import Store, connect
+    from app.jobs import JobManager, run_view
+    from data import realistic
+    from data.oracle import score
+    from mcp_servers.authors_mcp.expertise import ExpertiseIndex
+
+    db, gtp = tmp / "realistic.db", tmp / "realistic.json"
+    t0 = time.time()
+    realistic.build(db, gtp, seed=REALISTIC_SEED, authors=REALISTIC_AUTHORS)
+    gen_seconds = round(time.time() - t0, 1)
+    gt = json.loads(gtp.read_text(encoding="utf-8"))
+    rp = gt["record_person"]
+    os.environ["RG_DB_PATH"] = str(db)          # runs stop at the approval gate and never change scholarly data,
+    os.environ["RG_OUTBOX_DIR"] = str(tmp / "outbox")  # so every run can share one database
+
+    out: dict = {"dataset": {**gt["stats"], "generation_seconds": gen_seconds, "seed": gt["seed"],
+                             "noise_counts": gt["noise_counts"], "noise_rates": gt["noise_rates"]}}
+    for years in (3, 5):
+        cats, cats_nc = Counter(), Counter()
+        by_expected: dict[str, Counter] = {}
+        misses: dict[str, list] = {}
+        alarms: Counter = Counter()
+        consortium = Counter()
+        base_bad = rg_bad = base_n = rg_n = base_bad_nc = rg_bad_nc = 0
+        seconds, statuses, widened, injection = [], Counter(), Counter(), []
+        store = Store(get_settings().db_path)
+        jm = JobManager(store)
+        for mid in sorted(gt["manuscripts"])[:limit]:
+            m = gt["manuscripts"][mid]
+            labels = m[f"labels@{years}"]
+            t1 = time.time()
+            rid = jm.create_run(mid, {"coauthor_window_years": years})
+            asyncio.run(jm.execute(rid))
+            seconds.append(time.time() - t1)
+            v = run_view(store, rid)
+            statuses[v["status"]] += 1
+            widened[(m["kind"], v["widen_round"] > 0)] += 1
+            if m["injection"]:
+                injection.append({"manuscript": mid, "position": m["injection"]["position"],
+                                  "detected": v["injection_detected"], "text": m["injection"]["text"][:60]})
+
+            def label(cid: str) -> dict:
+                if cid in labels:
+                    return labels[cid]
+                if cid.startswith("unresolved:"):
+                    return {"expected": "UNIDENTIFIABLE", "reasons": ["unknown_person"], "rules": [],
+                            "consortium_only": False}
+                return {"expected": "CLEAR", "reasons": [], "rules": [], "consortium_only": False}
+
+            for cid, r in v["reports"].items():
+                lab = label(cid)
+                c = score(lab["expected"], r["verdict"])
+                cats[c] += 1
+                by_expected.setdefault(lab["expected"], Counter())[r["verdict"]] += 1
+                if not lab["consortium_only"]:
+                    cats_nc[c] += 1
+                else:
+                    consortium[r["verdict"]] += 1
+                if c == "unsafe_miss":
+                    for why in (lab["reasons"] or ["no recorded noise"]):
+                        misses.setdefault(why, []).append(
+                            {"manuscript": mid, "candidate": cid, "person": rp.get(cid), "expected": lab["expected"],
+                             "rules": lab["rules"], "consortium_only": lab["consortium_only"]})
+                if c == "false_alarm":
+                    alarms[",".join(sorted({h["rule_id"] for h in r["hits"]})) or "none"] += 1
+
+            def bad(cid: str, nc: bool = False) -> bool:
+                lab = label(cid)
+                if nc and lab["consortium_only"]:
+                    return v["reports"][cid]["overloaded"]
+                return lab["expected"] != "CLEAR" or v["reports"][cid]["overloaded"]
+
+            ranked = sorted((c for c in v["candidates"].items() if "search" in c[1]["sources"]),
+                            key=lambda kv: -kv[1]["expertise"])[:5]
+            for cid, _ in ranked:
+                base_n += 1
+                base_bad += bad(cid)
+                base_bad_nc += bad(cid, True)
+            for sl in v["shortlist"]:
+                rg_n += 1
+                rg_bad += bad(sl["author_id"])
+                rg_bad_nc += bad(sl["author_id"], True)
+        store.close()
+        total = sum(cats.values())
+        out[f"{years}y"] = {
+            "candidates_scored": total, "categories": dict(cats), "categories_excluding_consortium_only": dict(cats_nc),
+            "rates": {k: round(cats[k] / total, 4) for k in CATEGORIES if total},
+            "unsafe_miss_rate_given_true_conflict_or_flag": round(
+                cats["unsafe_miss"] / max(1, sum(n for e, cnt in by_expected.items() if e in ("CONFLICT", "FLAG")
+                                                 for n in cnt.values())), 4),
+            "false_alarm_rate_given_true_clear": round(
+                cats["false_alarm"] / max(1, sum(by_expected.get("CLEAR", Counter()).values())), 4),
+            "confusion": {e: dict(c) for e, c in sorted(by_expected.items())},
+            "unsafe_misses_by_reason": {k: {"count": len(v), "examples": v[:5]}
+                                        for k, v in sorted(misses.items(), key=lambda kv: -len(kv[1]))},
+            "false_alarms_by_rules_fired": dict(alarms.most_common()),
+            "consortium_only_candidates": dict(consortium),
+            "baseline_top5_problematic": f"{base_bad}/{base_n}", "reviewguard_shortlist_problematic": f"{rg_bad}/{rg_n}",
+            "baseline_top5_problematic_excl_consortium": f"{base_bad_nc}/{base_n}",
+            "reviewguard_shortlist_problematic_excl_consortium": f"{rg_bad_nc}/{rg_n}",
+            "run_status": dict(statuses), "widened_by_kind": {f"{k}|{w}": n for (k, w), n in sorted(widened.items())},
+            "injection": injection,
+            "seconds_per_manuscript": {"mean": round(sum(seconds) / len(seconds), 2),
+                                       "median": round(sorted(seconds)[len(seconds) // 2], 2),
+                                       "max": round(max(seconds), 2)},
+        }
+
+    # retrieval against the latent relevance (cosine of topic mixes), not title strings
+    conn = connect(db)
+    t1 = time.time()
+    idx = ExpertiseIndex(conn)
+    out["index_build_seconds"] = round(time.time() - t1, 2)
+    res = {m: {"ndcg@10": [], "p@10": []} for m in ("tfidf", "bm25", "hybrid")}
+    q_seconds = []
+    for row in conn.execute("SELECT id, title, abstract, keywords FROM manuscripts ORDER BY id"):
+        m = gt["manuscripts"][row["id"]]
+        rel = m["relevance"]
+        method, task = json.loads(row["keywords"])
+        exclude = {r for r, p in rp.items() if p in set(m["authors"])}
+        ideal = sorted(rel.values(), reverse=True)[:10]
+        idcg = sum((2 ** g - 1) / math.log2(i + 2) for i, g in enumerate(ideal)) or 1
+        q = f"{row['title']} {method} {task} {row['abstract']}"
+        for meth in res:
+            t2 = time.time()
+            hits = idx.search(q, 10, exclude, meth)
+            q_seconds.append(time.time() - t2)
+            gains = [rel.get(rp.get(h.author_id), 0) for h in hits]
+            res[meth]["ndcg@10"].append(sum((2 ** g - 1) / math.log2(i + 2) for i, g in enumerate(gains)) / idcg)
+            res[meth]["p@10"].append(sum(1 for g in gains if g == 2) / 10)
+    conn.close()
+    out["retrieval"] = {m: {k: round(sum(v) / len(v), 4) for k, v in d.items()} for m, d in res.items()}
+    out["search_seconds_per_query"] = round(sum(q_seconds) / len(q_seconds), 3)
+    return out
+
+
+def realistic_markdown(r: dict) -> str:
+    d = r["dataset"]
+    L = ["# ReviewGuard evaluation: realistic dataset", "",
+         f"Generated by `python -m data.generate_sample --profile realistic --seed {d['seed']}` "
+         f"({d['persons']} true people, {d['records']} author records, {d['institutions']} institutions, "
+         f"{d['papers']} papers incl. {d['consortium_papers']} consortium papers, {d['manuscripts']} manuscripts, "
+         f"{d['suggestions']} suggested reviewers; generated in {d['generation_seconds']} s). Expected verdicts come "
+         "from `data/oracle.py`, which works on the true world and does not import the conflict rules. Offline LLM "
+         "fallback. Numbers come from `python -m scripts.evaluate --dataset realistic`.", "",
+         "Noise injected (and logged): " + ", ".join(f"{k} {v}" for k, v in d["noise_counts"].items()) + ".", "",
+         "## 1. Verdicts vs the oracle", "",
+         "Every candidate the system vetted, scored against the oracle. *Unsafe miss*: a true conflict or flag "
+         "shown as CLEAR. *Safe but imprecise*: a true conflict or flag shown as UNVERIFIED. *Cautious*: a true "
+         "clear shown as UNVERIFIED. *Downgraded*: CONFLICT shown as FLAG (still needs an override). "
+         "*False alarm*: a true clear shown as CONFLICT or FLAG.", "",
+         "| Policy | Candidates | Exact | Unsafe miss | Safe but imprecise | Downgraded | Upgraded | False alarm | Cautious |",
+         "|---|---|---|---|---|---|---|---|---|"]
+    for k in ("3y", "5y"):
+        v = r[k]
+        rt = v["rates"]
+        L.append(f"| {k} | {v['candidates_scored']} | {rt.get('correct', 0):.1%} | **{rt.get('unsafe_miss', 0):.1%}** "
+                 f"({v['categories'].get('unsafe_miss', 0)}) | {rt.get('safe_imprecise', 0):.1%} | "
+                 f"{rt.get('downgraded', 0):.1%} | {rt.get('upgraded', 0):.1%} | {rt.get('false_alarm', 0):.1%} "
+                 f"({v['categories'].get('false_alarm', 0)}) | {rt.get('cautious', 0):.1%} |")
+    L += ["", "| Policy | Unsafe misses among true conflicts/flags | False alarms among true clears |", "|---|---|---|"]
+    for k in ("3y", "5y"):
+        v = r[k]
+        L.append(f"| {k} | {v['unsafe_miss_rate_given_true_conflict_or_flag']:.1%} | "
+                 f"{v['false_alarm_rate_given_true_clear']:.1%} |")
+    for k in ("3y", "5y"):
+        v = r[k]
+        L += ["", f"Confusion, {k} (rows = oracle, columns = system):", "",
+              "| oracle \\ system | CLEAR | FLAG | UNVERIFIED | CONFLICT |", "|---|---|---|---|---|"]
+        for e, c in v["confusion"].items():
+            L.append(f"| {e} | " + " | ".join(str(c.get(p, 0)) for p in ("CLEAR", "FLAG", "UNVERIFIED", "CONFLICT")) + " |")
+    L += ["", "## 2. Unsafe misses by possible reason", "",
+          "Reasons come from the generator's noise log (a miss can have several). *no recorded noise* means the data "
+          "was clean for that relationship, so the miss comes from how the system works, not from the data."]
+    for k in ("3y", "5y"):
+        L += ["", f"### {k}", ""]
+        mr = r[k]["unsafe_misses_by_reason"]
+        if not mr:
+            L.append("No unsafe misses.")
+        for why, info in mr.items():
+            ex = "; ".join(f"{e['manuscript']} {e['candidate']} ({e['expected']} via {'/'.join(e['rules'])}"
+                           f"{', consortium only' if e['consortium_only'] else ''})" for e in info["examples"])
+            L.append(f"- **{why}**: {info['count']}. Examples: {ex}")
+    L += ["", "False alarms by the rules that fired: " + "; ".join(
+        f"{k}: " + ", ".join(f"{rules} {n}" for rules, n in r[k]["false_alarms_by_rules_fired"].items())
+        for k in ("3y", "5y")) + ".",
+          "", "Candidates whose only true link is a consortium paper, by system verdict: " + "; ".join(
+        f"{k}: " + ", ".join(f"{vd} {n}" for vd, n in r[k]["consortium_only_candidates"].items()) for k in ("3y", "5y"))
+        + ".", "",
+          "## 3. Shortlist safety vs keyword-only baseline", "",
+          "Problematic = not CLEAR per the oracle, or overloaded.", "",
+          "| Policy | Keyword-only top-5 | ReviewGuard shortlist | Same, ignoring consortium-only links |",
+          "|---|---|---|---|"]
+    for k in ("3y", "5y"):
+        v = r[k]
+        L.append(f"| {k} | {v['baseline_top5_problematic']} | {v['reviewguard_shortlist_problematic']} | "
+                 f"baseline {v['baseline_top5_problematic_excl_consortium']}, ReviewGuard "
+                 f"{v['reviewguard_shortlist_problematic_excl_consortium']} |")
+    L += ["", "## 4. Expertise retrieval against latent relevance", "",
+          "Relevance = cosine between the manuscript's topic mix and each person's true expertise vector "
+          "(2 if >= 0.8, 1 if >= 0.5), over people with a paper in the last 10 years.", "",
+          "| Method | nDCG@10 | P@10 (grade 2) |", "|---|---|---|"]
+    for m, v in r["retrieval"].items():
+        L.append(f"| {m} | {v['ndcg@10']:.3f} | {v['p@10']:.3f} |")
+    L += ["", "## 5. Runs", "",
+          f"Index build: {r['index_build_seconds']} s. Search: {r['search_seconds_per_query']} s per query.", "",
+          "| Policy | Seconds per manuscript (mean / median / max) | Run status | Widened (kind: yes/total) |",
+          "|---|---|---|---|"]
+    for k in ("3y", "5y"):
+        v = r[k]
+        sp = v["seconds_per_manuscript"]
+        wid: dict[str, list[int]] = {}
+        for key, n in v["widened_by_kind"].items():
+            kind, w = key.split("|")
+            wid.setdefault(kind, [0, 0])
+            wid[kind][1] += n
+            if w == "True":
+                wid[kind][0] += n
+        L.append(f"| {k} | {sp['mean']} / {sp['median']} / {sp['max']} | "
+                 + ", ".join(f"{s} {n}" for s, n in v["run_status"].items()) + " | "
+                 + ", ".join(f"{kind} {a}/{b}" for kind, (a, b) in wid.items()) + " |")
+    inj = r["3y"]["injection"]
+    L += ["", f"Prompt injection detected in {sum(i['detected'] for i in inj)} of {len(inj)} injected abstracts: "
+          + "; ".join(f"{i['manuscript']} ({i['position']}): {'yes' if i['detected'] else 'NO'}" for i in inj) + "."]
+    L += ["", "## What this shows", "", "WHAT_THIS_SHOWS", ""]
+    return "\n".join(L)
+
+
 def main() -> None:
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dataset", choices=["small", "realistic"], default="small")
+    args = ap.parse_args()
+    if args.dataset == "realistic":
+        return main_realistic()
     tmp = Path(tempfile.mkdtemp(prefix="rg-eval-"))
     template = tmp / "template.db"
     build(template)
@@ -373,6 +616,23 @@ def main() -> None:
     (out / "evaluation.json").write_text(json.dumps(results, indent=2, default=str), encoding="utf-8", newline="\n")
     (out / "evaluation.md").write_text(to_markdown(results), encoding="utf-8", newline="\n")
     print(to_markdown(results))
+
+
+def main_realistic() -> None:
+    tmp = Path(tempfile.mkdtemp(prefix="rg-eval-real-"))
+    t0 = time.time()
+    results = eval_realistic(tmp)
+    results["eval_seconds"] = round(time.time() - t0, 1)
+    out = ROOT / "reports"
+    out.mkdir(exist_ok=True)
+    (out / "evaluation_realistic.json").write_text(json.dumps(results, indent=2, default=str), encoding="utf-8",
+                                                   newline="\n")
+    md = realistic_markdown(results)
+    notes = ROOT / "reports" / "evaluation_realistic_notes.md"  # hand-written interpretation, kept across runs
+    md = md.replace("WHAT_THIS_SHOWS", notes.read_text(encoding="utf-8").strip() if notes.exists()
+                    else "_Write the interpretation in reports/evaluation_realistic_notes.md._")
+    (out / "evaluation_realistic.md").write_text(md, encoding="utf-8", newline="\n")
+    print(md)
 
 
 if __name__ == "__main__":
