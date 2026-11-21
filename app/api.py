@@ -25,9 +25,10 @@ import yaml
 from app.config import ROOT, get_settings
 from app.conflict.policy import load_policy
 from app.db import Store
+from app import reconciliation
 from app.jobs import JobManager, RunError, run_view
 from app.observability import run_report, setup_logging
-from app.schemas import ApproveRequest, CreateManuscript, Policy, StartRun
+from app.schemas import ApproveRequest, CreateManuscript, Policy, RecordResponse, StartRun
 
 TERMINAL = {"completed", "completed_with_errors", "failed", "awaiting_approval"}
 
@@ -67,7 +68,7 @@ def handle(fn):
     async def wrapper(request: Request):
         try:
             return await fn(request)
-        except RunError as e:
+        except (RunError, reconciliation.ReplyError) as e:
             msg = str(e)
             try:
                 return _err(e.status, "validation failed", json.loads(msg))
@@ -221,7 +222,10 @@ async def get_candidate(request: Request):
     if category is None and ranked:
         category = "recommended"
     appr = state.get("approval") or {}
-    return JSONResponse({"run_id": rid, "candidate_id": cid, "candidate": cand, "report": rep, "ranked": ranked,
+    rec_row = request.app.state.store.one("SELECT result FROM reconciliations WHERE run_id=? AND reviewer_id=?",
+                                          (rid, cid))
+    return JSONResponse({"run_id": rid, "candidate_id": cid,
+                         "reconciliation": json.loads(rec_row["result"]) if rec_row else None, "candidate": cand, "report": rep, "ranked": ranked,
                          "category": category, "approved": cid in appr.get("reviewer_ids", []),
                          "override_justification": (appr.get("justifications") or {}).get(cid),
                          "invitation": next((i for i in state.get("invitations", []) if i["reviewer_id"] == cid),
@@ -251,6 +255,28 @@ async def resume_run(request: Request):
     jobs.start(rid)
     return JSONResponse({"run_id": rid, "status": "pending"}, status_code=202)
 
+
+
+@handle
+async def list_replies(request: Request):
+    """Invited reviewers with their reply (awaiting / declined / accepted) and latest reconciliation."""
+    return JSONResponse(reconciliation.view(request.app.state.store, request.path_params["rid"]))
+
+
+@handle
+async def record_reply(request: Request):
+    rid = request.path_params["rid"]
+    body = await _body(request, RecordResponse)
+    res = await request.app.state.jobs.record_reply(rid, body)
+    return JSONResponse(res.model_dump(mode="json"), status_code=201 if res.created else 200)
+
+
+@handle
+async def reconcile_replies(request: Request):
+    """Fetch replies, re-check accepting reviewers on current data, compare with their declarations."""
+    rid = request.path_params["rid"]
+    editor = (request.query_params.get("editor") or "editor")[:80]
+    return JSONResponse(await request.app.state.jobs.reconcile(rid, editor))
 
 @handle
 async def report(request: Request):
@@ -311,6 +337,9 @@ routes = [
     Route("/api/runs/{rid}", get_run), Route("/api/runs/{rid}/events", events),
     Route("/api/runs/{rid}/approve", approve_run, methods=["POST"]),
     Route("/api/runs/{rid}/resume", resume_run, methods=["POST"]),
+    Route("/api/runs/{rid}/responses", list_replies, methods=["GET"]),
+    Route("/api/runs/{rid}/responses", record_reply, methods=["POST"]),
+    Route("/api/runs/{rid}/reconcile", reconcile_replies, methods=["POST"]),
     Route("/api/runs/{rid}/report", report), Route("/api/runs/{rid}/trace", trace),
     Route("/api/runs/{rid}/candidates/{cid:path}", get_candidate),
     Mount("/static", app=StaticFiles(directory=ROOT / "app" / "static"), name="static"),

@@ -94,6 +94,16 @@ async def _gather_candidate(ctx: RunContext, c: Candidate, since: int) -> Candid
     return data
 
 
+async def recheck(ctx: RunContext, ms: ManuscriptContext, c: Candidate) -> ConflictReport:
+    """Vet one candidate again on current data. Stores nothing: the run's own reports stay as they were."""
+    since = ms.submitted_year - ctx.policy.coauthor_window_years
+    return evaluate(await _gather_candidate(ctx, c, since), ms, ctx.policy)
+
+
+def lookup_failed(report: dict | ConflictReport) -> bool:
+    return _lookup_failed(report)
+
+
 def _lookup_failed(report: dict | ConflictReport) -> bool:
     r = report if isinstance(report, ConflictReport) else ConflictReport.model_validate(report)
     return any(h.rule_id == "R6" and h.message == LOOKUP_FAILED for h in r.hits)

@@ -95,9 +95,12 @@ verdict shows its evidence instead.
 | `GET /api/manuscripts` | Each manuscript with its author names and `latest_run` (id, status, updated_at, verdict counts, error, step) |
 | `GET /api/runs?manuscript_id=` | Runs of one manuscript, with verdict counts and window |
 | `GET /api/runs/{rid}` | Adds `progress` = {current_node, step_index 1-8, total_steps, vetted, total_candidates, node_ms} and `injection_detected` |
-| `GET /api/runs/{rid}/candidates/{cid}` | Candidate, conflict report (with `checks` and `profile`), rank, category, approval/invitation state (404 if absent) |
+| `GET /api/runs/{rid}/candidates/{cid}` | Candidate, conflict report (with `checks` and `profile`), rank, category, approval/invitation state, latest `reconciliation` (404 if absent) |
 | `POST /api/runs/{rid}/approve` | Now takes `justifications: {id: text}`; every id in `override_ids` needs ≥ 10 characters, else 422 with `details` |
 | `GET /api/audit?limit=100` | Audit log, newest first |
+| `GET /api/runs/{rid}/responses` | Each invited reviewer: reply (`awaiting` / `declined` / `accepted`), declaration and latest reconciliation, plus a summary |
+| `POST /api/runs/{rid}/responses` | Record a reviewer's reply: `{invitation_id, accepted, declaration}`. An acceptance needs a declaration (`{"none_declared": true}` or `items`); the first reply on file wins |
+| `POST /api/runs/{rid}/reconcile` | For finished runs: fetch replies, re-check each accepting reviewer on current data, compare with their declaration (`confirmed` / `undeclared` / `data_gap` / `outside_policy` / `outside_data`). If a re-check lookup fails, compares with the invitation-time report and says so |
 | `PUT /api/policy[?editor=]` | Validates with the Policy model, writes `config/policy.yaml`, audits the change set |
 
 Each `ConflictReport` now carries `checks` (one `RuleCheck` per rule R1-R8 with status `pass`, `hit` or `skipped`,

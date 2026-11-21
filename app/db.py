@@ -80,6 +80,14 @@ CREATE TABLE IF NOT EXISTS reviewer_responses (
     received_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_responses_ms ON reviewer_responses(manuscript_id);
+-- Latest reconciliation of each invited reviewer's declaration (history is in audit_log)
+CREATE TABLE IF NOT EXISTS reconciliations (
+    run_id TEXT NOT NULL, reviewer_id TEXT NOT NULL, invitation_id TEXT NOT NULL,
+    status TEXT NOT NULL, result TEXT NOT NULL,   -- JSON Reconciliation
+    report TEXT NOT NULL,                         -- JSON ConflictReport it was compared with
+    checked_at REAL NOT NULL,
+    PRIMARY KEY (run_id, reviewer_id)
+);
 -- Demo only: the reply each simulated reviewer sends once invited (filled by data/generate_sample.py)
 CREATE TABLE IF NOT EXISTS scripted_replies (
     manuscript_id TEXT NOT NULL, reviewer_id TEXT NOT NULL,

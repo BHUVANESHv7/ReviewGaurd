@@ -21,7 +21,8 @@ from app.graph.workflow import build_graph
 from app.llm import LLMClient, Provider
 from app.mcp_client import ServerSpec, Toolbox
 from app.observability import Tracer, log
-from app.schemas import ApproveRequest, Policy, Verdict
+from app import reconciliation
+from app.schemas import ApproveRequest, Policy, RecordResponse, ReviewerResponse, Verdict
 
 
 class RunError(Exception):
@@ -159,6 +160,16 @@ class JobManager:
         self.store.execute("UPDATE runs SET status='pending', updated_at=? WHERE id=?", (time.time(), run_id))
         Tracer(self.store, run_id).emit("status", None, status="pending", resumed=True)
 
+
+    # ------------------------------------------------- replies & declarations --
+    async def record_reply(self, run_id: str, req: RecordResponse) -> ReviewerResponse:
+        async with Toolbox(Tracer(self.store, run_id), self.settings, servers=self.servers,
+                           env=self.server_env) as tb:
+            return await reconciliation.record_reply(self.store, tb, run_id, req)
+
+    async def reconcile(self, run_id: str, editor: str = "editor") -> dict:
+        return await reconciliation.reconcile_run(self.store, self.settings, run_id, providers=self.providers,
+                                                  servers=self.servers, server_env=self.server_env, editor=editor)
 
 # The eight steps the UI shows. `widen` loops back into step 4; `approval` is the human gate.
 STEPS = ["load_manuscript", "extract_topics", "resolve_authors", "find_candidates", "vet_candidates",

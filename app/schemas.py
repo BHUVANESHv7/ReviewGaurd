@@ -363,10 +363,21 @@ class Reconciliation(BaseModel):
     reviewer_id: str
     reviewer_name: str
     verdict: Verdict                  # verdict of the report the declaration was compared with
+    verdict_at_invitation: Verdict | None = None
+    compared_with: Literal["recheck", "invitation_report"] = "recheck"
     status: Literal["consistent", "needs_attention", "data_gap"]
     items: list[ReconciledItem] = Field(default_factory=list)
     counts: dict[str, int] = Field(default_factory=dict)
     warnings: list[str] = Field(default_factory=list)
+
+
+class RecordResponse(BaseModel):
+    """POST /api/runs/{id}/responses: the editor enters a reviewer's reply."""
+    model_config = ConfigDict(extra="forbid")
+    invitation_id: str = Field(..., min_length=1, max_length=100)
+    accepted: bool
+    declaration: dict | None = None  # validated by editorial-mcp as a Declaration
+    editor: str = Field("editor", min_length=1, max_length=80)
 
 
 ConflictReport.model_rebuild()
