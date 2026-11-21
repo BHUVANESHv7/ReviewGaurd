@@ -1,0 +1,146 @@
+// #/policy: edit every Policy field (PUT /api/policy, validated server-side, audited).
+import { api, locKey } from "../api.js";
+import { announce, errorState, html, icon, loading, mount, store, toast } from "../util.js";
+
+// [field, label, type, help, extra]
+const SECTIONS = [
+  ["Journal", [
+    ["journal", "Journal name", "text", "Shown in the sidebar and audit records."],
+  ]],
+  ["Conflict rules", [
+    ["coauthor_window_years", "R1 · Co-authorship window (years)", "number",
+      "A paper co-authored with any manuscript author within this many years before submission is a CONFLICT. Journals commonly use 3 or 5.", { min: 1, max: 10 }],
+    ["institution_window_years", "R3 · Shared-institution window (years)", "number",
+      "Having been at the same institution as an author within this many years (but not both currently) is a FLAG. 0 turns R3 off. Being at the same institution now is always a CONFLICT (R2).", { min: 0, max: 10 }],
+    ["second_degree_enabled", "R4 · Check shared co-authors", "bool",
+      "FLAG a candidate who shares several recent co-authors with a manuscript author (an indirect tie)."],
+    ["second_degree_min_shared", "R4 · Minimum shared co-authors", "number",
+      "How many recent co-authors (inside the R1 window) must be shared before R4 flags.", { min: 1, max: 10 }],
+    ["free_mail_domains", "R7 · Free-mail domains", "list",
+      "Author-suggested reviewers given with one of these domains are FLAGged, because a free-mail address cannot prove identity. One domain per line."],
+    ["max_active_reviews", "R8 · Review limit", "number",
+      "Reviewers with this many active reviews are shown as overloaded and not ranked. This is a badge, not a verdict.", { min: 1, max: 20 }],
+  ]],
+  ["Search and ranking", [
+    ["candidate_pool", "Candidate pool", "number", "How many experts the first search returns.", { min: 5, max: 200 }],
+    ["min_clear_candidates", "Minimum usable CLEAR candidates", "number",
+      "If fewer CLEAR, non-overloaded candidates are found, the search widens.", { min: 1, max: 20 }],
+    ["widen_step", "Widen step", "number", "Extra candidates added per widening round.", { min: 5, max: 100 }],
+    ["max_widen_rounds", "Maximum widening rounds", "number", "Loop guard: the search never widens more than this.", { min: 0, max: 5 }],
+    ["shortlist_size", "Shortlist size", "number", "How many ranked reviewers are recommended.", { min: 1, max: 20 }],
+    ["weight_expertise", "Weight: expertise", "number", "Score = expertise weight × expertise + availability weight × availability.", { min: 0, max: 1, step: 0.05 }],
+    ["weight_availability", "Weight: availability", "number", "Availability = 1 − active reviews ÷ review limit.", { min: 0, max: 1, step: 0.05 }],
+    ["vetting_concurrency", "Parallel conflict checks", "number", "How many candidates the Conflict Checker vets at the same time.", { min: 1, max: 50 }],
+  ]],
+];
+
+function field([name, label, type, help, extra = {}], value) {
+  const id = `p-${name}`;
+  if (type === "bool") {
+    return html`<div class="field"><label class="switch"><input type="checkbox" id="${id}" name="${name}" ${value ? "checked" : ""} aria-describedby="${id}-h">
+      <span class="strong">${label}</span></label><span class="help" id="${id}-h">${help}</span></div>`;
+  }
+  if (type === "list") {
+    return html`<div class="field full"><label for="${id}">${label}</label>
+      <textarea class="textarea mono" id="${id}" name="${name}" rows="4" aria-describedby="${id}-h">${(value || []).join("\n")}</textarea>
+      <span class="help" id="${id}-h">${help}</span></div>`;
+  }
+  return html`<div class="field ${type === "text" ? "full" : ""}"><label for="${id}">${label}</label>
+    <input class="input ${type === "number" ? "mono" : ""}" id="${id}" name="${name}" type="${type}" value="${value}" aria-describedby="${id}-h"
+      ${extra.min != null ? html`min="${extra.min}"` : ""} ${extra.max != null ? html`max="${extra.max}"` : ""} ${extra.step ? html`step="${extra.step}"` : ""}>
+    <span class="help" id="${id}-h">${help}</span></div>`;
+}
+
+export async function render(ctx) {
+  const { main } = ctx;
+  mount(main, loading("Loading policy"));
+  let policy;
+  try { policy = await api.policy(); } catch (e) {
+    mount(main, html`<h1 class="t-xl">Policy</h1>${errorState(e)}`);
+    return;
+  }
+
+  function draw(p, result = null) {
+    mount(main, html`
+    <header class="page-head">
+      <div class="eyebrow"><span class="label">Journal configuration</span></div>
+      <h1 class="t-xl">Conflict policy</h1>
+      <p class="muted body-lg">Saved to config/policy.yaml and used by every new run. Individual runs can still override the co-authorship window.
+        Every change is written to the <a href="#/audit">audit log</a>.</p>
+    </header>
+    <form class="stack" id="policy-form" novalidate>
+      <div id="policy-msg">${result}</div>
+      ${SECTIONS.map(([title, fields]) => html`<section class="card pad-lg stack" aria-label="${title}">
+        <h2 class="section-title">${title}</h2>
+        <div class="form-grid">${fields.map((f) => field(f, p[f[0]]))}</div>
+      </section>`)}
+      <section class="card pad-lg stack-sm">
+        <div class="field"><label for="p-editor">Your name (for the audit log)</label>
+          <input class="input" id="p-editor" value="${store.get("rg.editor", "")}" maxlength="80" autocomplete="name"></div>
+      </section>
+      <div class="row-between">
+        <button class="btn" type="reset">Discard changes</button>
+        <button class="btn btn-primary btn-lg" type="submit">${icon("check")}Save policy</button>
+      </div>
+    </form>`);
+  }
+
+  function read(form) {
+    const out = {};
+    for (const [, fields] of SECTIONS) {
+      for (const [name, , type] of fields) {
+        const el = form.elements[name];
+        if (type === "bool") out[name] = el.checked;
+        else if (type === "list") out[name] = el.value.split(/[\s,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+        else if (type === "number") out[name] = el.value === "" ? null : Number(el.value);
+        else out[name] = el.value.trim();
+      }
+    }
+    return out;
+  }
+
+  draw(policy);
+
+  async function onSubmit(e) {
+    e.preventDefault();
+    const form = e.target;
+    main.querySelectorAll(".field-error").forEach((x) => x.remove());
+    main.querySelectorAll("[aria-invalid]").forEach((x) => x.removeAttribute("aria-invalid"));
+    const body = read(form);
+    const editor = main.querySelector("#p-editor").value.trim();
+    if (editor) store.set("rg.editor", editor);
+    const btn = form.querySelector("[type=submit]");
+    btn.disabled = true;
+    try {
+      const res = await api.savePolicy(body, editor || "editor");
+      policy = res.policy;
+      const n = Object.keys(res.changes).length;
+      draw(policy, html`<div class="banner ok" role="status">${icon("checkCircle")}<div><span class="banner-title">Policy saved</span>
+        <p>${n ? `${n} field(s) changed: ${Object.entries(res.changes).map(([k, c]) => `${k} ${JSON.stringify(c.from)} → ${JSON.stringify(c.to)}`).join("; ")}` : "No values changed."}</p></div></div>`);
+      announce("Policy saved");
+      toast("Policy saved");
+      const jn = document.getElementById("journal-name");
+      if (jn) jn.textContent = policy.journal;
+    } catch (err) {
+      btn.disabled = false;
+      let first = null;
+      for (const d of err.details || []) {
+        const el = form.elements[locKey(d.loc).split(".")[0]];
+        if (el) {
+          el.setAttribute("aria-invalid", "true");
+          el.closest(".field").insertAdjacentHTML("beforeend", html`<span class="field-error">${icon("triangle")}${d.msg}</span>`.s);
+          first = first || el;
+        }
+      }
+      mount(main.querySelector("#policy-msg"), html`<div class="banner danger" role="alert">${icon("triangle")}<div>
+        <span class="banner-title">Not saved</span><p>${err.status === 422 ? "Fix the highlighted fields." : err.message}</p></div></div>`);
+      (first || main.querySelector("#policy-msg")).focus?.();
+      if (!first) main.querySelector("#policy-msg").scrollIntoView({ block: "center" });
+    }
+  }
+  function onReset(e) { e.preventDefault(); draw(policy); announce("Changes discarded"); }
+  main.addEventListener("submit", onSubmit);
+  main.addEventListener("reset", onReset);
+  ctx.onCleanup(() => { main.removeEventListener("submit", onSubmit); main.removeEventListener("reset", onReset); });
+
+}
