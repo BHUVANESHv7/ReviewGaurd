@@ -1,0 +1,200 @@
+# ReviewGuard: conflict-aware peer-reviewer matching
+
+**Problem CAT2-089 · Category 2: Agentic AI Engineering**
+
+Journal editors spend days finding qualified reviewers, and undisclosed conflicts (recent co-authors, same
+institution) slip through. ReviewGuard is a multi-agent workflow. It reads a manuscript, finds expert reviewers,
+vets every candidate for conflicts **in parallel**, and gives the editor a ranked shortlist in which every flag
+carries its evidence. Nothing is sent until the editor approves, and invitations are idempotent.
+
+## The unique feature
+
+Publisher tools such as Elsevier Find Reviewers and Prophy already flag some conflicts. ReviewGuard's edge:
+
+1. **Four verdicts, never a silent pass.** CLEAR / FLAG / UNVERIFIED / CONFLICT. Missing affiliations,
+   an ambiguous name, an unresolvable author or a failed lookup gives **UNVERIFIED**, never CLEAR.
+2. **Evidence on every decision.** For example, the shared paper (title, DOI, year), or the shared institution
+   and its overlap years.
+3. **Policy as config.** The 3- or 5-year window, second-degree co-authorship and free-mail domains live in
+   `config/policy.yaml` and can be overridden per run.
+4. **Suggested-reviewer integrity check.** This catches the fake-reviewer-email pattern behind many peer-review
+   fraud retractions.
+
+## Quick start
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+python -m data.generate_sample          # builds data/reviewguard.db with planted test cases
+uvicorn app.api:app --port 8000         # open http://localhost:8000
+```
+
+Command line, no server needed:
+
+```bash
+python -m scripts.run_demo MS-001             # runs until the approval gate
+python -m scripts.run_demo MS-001 --years 5   # 5-year co-authorship policy
+python -m scripts.run_demo MS-001 --approve 2 # approve the top 2 and send (mock outbox: data/outbox/)
+python -m pytest -q                           # 48 tests: unit, MCP integration, workflow, HTTP
+python -m scripts.evaluate                    # writes reports/evaluation.md
+```
+
+**Optional real LLM.** It runs fully offline by default, using deterministic fallbacks. To use a real model:
+
+```bash
+export GEMINI_API_KEY=...                       # tried first
+export OPENAI_API_KEY=...                       # tried second; any OpenAI-compatible server works:
+export RG_OPENAI_BASE_URL=http://localhost:11434/v1 RG_OPENAI_MODEL=llama3.1   # e.g. Ollama
+```
+
+**Optional real data.** `python -m data.ingest_openalex --search "graph neural networks" --per-query 400`
+(needs network and a free OpenAlex key; see the note in that file: it was written but not run in the build
+environment).
+
+## Architecture
+
+```
+ Editor dashboard (app/static/index.html)
+        │ REST + SSE
+ Starlette API (app/api.py) ── JobManager (app/jobs.py): background runs, status, approval, resume
+        │
+ Graph runtime (app/graph/engine.py): checkpoint every node · interrupt before send · step/time limits
+        │
+ load_manuscript → extract_topics → resolve_authors → find_candidates → vet_candidates ─┐
+                    (Agent 1, LLM)                     (Agent 2)          (Agent 3, ×N    │
+                                                                           parallel)      │
+               ┌──────────── widen (too few usable candidates, max 2 rounds) ◄────────────┤
+               ▼                                                                          ▼
+         find_candidates                                      rank_candidates (Agent 4, LLM reasons)
+                                                                          │
+                                                         ⏸ editor approval (interrupt)
+                                                                          │
+                                                         send_invitations (idempotent) → END
+        │ MCP over stdio (app/mcp_client.py: discovery, timeouts, retries, rate limit)
+ authors-mcp                                          editorial-mcp
+   search_experts  (TF-IDF + BM25, RRF)                 get_reviewer_load
+   find_authors · get_author                             send_invitation  (UNIQUE idempotency key)
+   get_coauthors · get_affiliations                      list_invitations
+        │
+ SQLite: authors, works, authorships, institutions, affiliations, manuscripts, invitations,
+         runs, checkpoints, conflict_reports, events (trace), llm_calls, tool_calls, audit_log
+```
+
+### Agents
+
+| Agent | File | Uses LLM? | Output |
+|---|---|---|---|
+| Topic Extractor | `app/agents/topic_extractor.py` | Yes; offline fallback | `ManuscriptTopics` (bounded schema) |
+| Candidate Finder | `app/agents/candidate_finder.py` | No | `Candidate[]`, including author-suggested reviewers |
+| Conflict Checker | `app/agents/conflict_checker.py` + `app/conflict/rules.py` | **No** (rules are code) | `ConflictReport` per candidate |
+| Invitation Ranker | `app/agents/invitation_ranker.py` | Yes, reasons only | `RankedInvitation[]` |
+
+The conflict rules are deliberately plain code. They are predictable and unit-tested, and a prompt injection
+in the manuscript can't change them (see `tests/test_workflow.py::test_prompt_injection_has_no_effect`).
+
+### Conflict rules (`app/conflict/rules.py`)
+
+| Rule | Check | Verdict |
+|---|---|---|
+| R1 | Co-authored with a manuscript author within N years | CONFLICT |
+| R2 | Same current institution | CONFLICT |
+| R3 | Shared an institution within N years (not both current) | FLAG |
+| R4 | Shares ≥ k recent co-authors with a manuscript author | FLAG |
+| R5 | Candidate is a manuscript author | CONFLICT |
+| R6 | Not found / no affiliation / same-name twin without ORCID / lookup failed / manuscript author unresolved | UNVERIFIED |
+| R7 | Author-suggested reviewer given with a free-mail or mismatched domain | FLAG |
+| R8 | Active reviews ≥ limit | Shown as overloaded; not ranked |
+
+The strictest verdict wins: CONFLICT > UNVERIFIED > FLAG > CLEAR. CONFLICT can never be invited. FLAG and
+UNVERIFIED need an explicit, audited editor override.
+
+## How the blueprint modules are covered
+
+| Module | Where |
+|---|---|
+| 1. Agent and tool fundamentals | Four agents; Pydantic I/O in `app/schemas.py`; tool results validated before use |
+| 2. MCP server and client | Two servers using the official MCP Python SDK 2.x (`MCPServer`, which replaces the old FastMCP class); stdio client with tool discovery; unavailable server handled (`app/mcp_client.py`) |
+| 3. Multi-agent orchestration | Graph with shared state, conditional routing (`widen` vs `rank`), completion condition (`app/graph/`) |
+| 4. State, memory, human control | Checkpoint after every node; approval interrupt; resume after crash (`RG_CRASH_BEFORE=<node>` to demo) |
+| 5. Async and background | Runs as background tasks with statuses; parallel vetting with a semaphore; per-server concurrency cap and token-bucket rate limit |
+| 6. Reliability | Step and time limits; retries with backoff only for transient errors; timeouts; LLM repair, provider fallback and circuit breaker; offline fallback when all providers fail; idempotent sends; stricter-wins resolution; safe re-vetting of failed lookups |
+| 7. Logging, tokens, cost | `events` trace (also streamed over SSE); `llm_calls` and `tool_calls` tables; `/api/runs/{id}/report` gives tokens, cost, latency, retries and failures per agent and per tool |
+
+### Failure handling, demonstrated by tests
+
+| Failure | Behaviour | Test |
+|---|---|---|
+| Transient tool error | Retried with backoff | `test_mcp.py::test_transient_errors_are_retried_then_succeed` |
+| Tool timeout | Bounded attempts, then error | `test_mcp.py::test_timeout_is_bounded` |
+| Permanent error / not found | Not retried | `test_mcp.py::test_not_found_is_not_retried` |
+| MCP server down | Marked unavailable, run continues or fails resumably | `test_mcp.py::test_server_down_is_reported_not_fatal`, `test_workflow.py::test_editorial_down_at_send_fails_then_resumes` |
+| Candidate lookup fails | Candidate becomes UNVERIFIED, never CLEAR | `test_workflow.py::test_lookup_failures_become_unverified_not_clear` |
+| Manuscript author lookup fails | Run stops safely and can be resumed | `test_workflow.py::test_manuscript_author_lookup_failure_stops_run_safely` |
+| Crash mid-run | Resumes from the checkpoint without redoing work | `test_workflow.py::test_crash_and_resume_from_checkpoint` |
+| Loop | Widening capped | `test_workflow.py::test_widen_loop_is_bounded` |
+| Double approval or retry | One invitation only | `test_mcp.py::test_send_invitation_is_idempotent`, `test_workflow.py::test_second_run_same_manuscript_does_not_duplicate_invites` |
+| LLM timeout, 429, malformed JSON, auth error | Retry, repair, fallback, breaker | `test_llm.py` |
+| Prompt injection in manuscript | Detected and warned; no effect on verdicts | `test_workflow.py::test_prompt_injection_has_no_effect` |
+
+Fault injection without code changes: `RG_FAULTS="get_coauthors=error:0.3,get_affiliations=slow:2"`
+(see `mcp_servers/faults.py`).
+
+## Evaluation (`reports/evaluation.md`)
+
+On the synthetic dataset (8 manuscripts, 538 authors, 1,789 papers, 37 planted cases):
+
+- **Conflict detection:** 232 candidates vetted per policy; every verdict matched ground truth at both
+  3 and 5 years; **0 unsafe misses**.
+- **Shortlist safety:** a keyword-only top-5 contained **25 of 40** problematic reviewers (3-year policy).
+  ReviewGuard's shortlist contained **0 of 35**.
+- **Parallel vetting:** with 50 ms per lookup, vetting 26 candidates took 4.18 s sequentially, 0.84 s at
+  concurrency 5 and 0.48 s at 10.
+- **Fault tolerance:** with 30% transient errors on two tools, 28 retries absorbed the failures. The one lookup
+  that still failed became UNVERIFIED, not CLEAR.
+- **Retrieval:** nDCG@10 was TF-IDF 0.927, BM25 0.949 and hybrid 0.947. **The hybrid did not beat BM25 here.**
+  It is kept as the default for robustness on real, noisier text, but this dataset doesn't show an
+  improvement.
+
+Read these honestly: 100% on planted cases shows the rules and plumbing do what they specify. It does not
+show that real-world author data is clean.
+
+## Design decisions to explain in a viva
+
+- **Starlette instead of FastAPI.** FastAPI is built on Starlette. The routes, JSON contracts and Pydantic
+  validation port with a decorator swap. Starlette was chosen because the build environment had no package
+  installs.
+- **In-house graph engine instead of LangGraph.** About 150 lines that show exactly how checkpointing,
+  interrupts, routing and loop guards work. The API mirrors LangGraph (`add_node`, `add_edge`,
+  `add_conditional_edges`, `interrupt_before`), so migrating is mechanical.
+- **SQLite.** Zero setup. The schema maps 1:1 to PostgreSQL.
+- **TF-IDF/BM25 rather than LLM matching.** A published reviewer-assignment benchmark found off-the-shelf LLMs
+  underperform specialised similarity models. The LLM is used only where language helps: topic extraction and
+  explanations.
+- **Deterministic idempotency key** `sha256(manuscript_id:reviewer_id)`. A reviewer can't be invited twice for
+  the same manuscript, even across runs.
+
+## Limitations
+
+- Conflicts outside publication data (advisor, friendship, competing grants, personal disputes) can't be
+  detected. Reviewers must still self-declare.
+- Name disambiguation is only as good as the source data. The same-name rule reduces the risk but doesn't
+  remove it.
+- The sample data is synthetic. The OpenAlex ingester exists but was not run in the build environment.
+- Model prices in `app/observability.py` are estimates. Check your provider's pricing.
+- Invitations go to a mock outbox. No email is sent.
+
+## Project layout
+
+```
+app/            api.py, jobs.py, config.py, db.py, schemas.py, llm.py, mcp_client.py, observability.py
+  agents/       topic_extractor, candidate_finder, conflict_checker, invitation_ranker
+  conflict/     rules.py (R1-R8), policy.py
+  graph/        engine.py (runtime), workflow.py (nodes and edges)
+  static/       index.html (dashboard)
+mcp_servers/    authors_mcp/ (server + expertise index), editorial_mcp/, faults.py
+data/           generate_sample.py, ingest_openalex.py, ground_truth.json
+config/         policy.yaml
+scripts/        run_demo.py, evaluate.py
+tests/          test_rules, test_llm, test_mcp, test_workflow, test_api
+reports/        evaluation.md / .json
+```

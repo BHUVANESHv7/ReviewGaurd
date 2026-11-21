@@ -1,0 +1,161 @@
+"""SQLite persistence: schema creation and a small connection helper.
+
+SQLite keeps the project zero-setup. Every table here maps 1:1 to PostgreSQL;
+swap the connection for psycopg if you deploy it.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Iterator
+
+SCHEMA = """
+PRAGMA journal_mode=WAL;
+PRAGMA foreign_keys=ON;
+
+-- Scholarly data (read by authors-mcp) ------------------------------------
+CREATE TABLE IF NOT EXISTS institutions (
+    id TEXT PRIMARY KEY, ror_id TEXT UNIQUE, name TEXT NOT NULL,
+    country TEXT, email_domain TEXT
+);
+CREATE TABLE IF NOT EXISTS authors (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL,
+    orcid TEXT, email TEXT, primary_topic TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_authors_name_key ON authors(name_key);
+CREATE INDEX IF NOT EXISTS ix_authors_email ON authors(email);
+CREATE TABLE IF NOT EXISTS author_affiliations (
+    author_id TEXT NOT NULL REFERENCES authors(id),
+    institution_id TEXT NOT NULL REFERENCES institutions(id),
+    start_year INTEGER NOT NULL, end_year INTEGER      -- NULL = current
+);
+CREATE INDEX IF NOT EXISTS ix_aff_author ON author_affiliations(author_id);
+CREATE TABLE IF NOT EXISTS works (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, abstract TEXT, year INTEGER NOT NULL,
+    doi TEXT, topic TEXT
+);
+CREATE TABLE IF NOT EXISTS authorships (
+    work_id TEXT NOT NULL REFERENCES works(id),
+    author_id TEXT NOT NULL REFERENCES authors(id),
+    position INTEGER NOT NULL,
+    PRIMARY KEY (work_id, author_id)
+);
+CREATE INDEX IF NOT EXISTS ix_authorships_author ON authorships(author_id);
+
+-- Editorial data (read/written by editorial-mcp) ----------------------------
+CREATE TABLE IF NOT EXISTS reviewer_load (
+    author_id TEXT PRIMARY KEY REFERENCES authors(id),
+    active_reviews INTEGER NOT NULL DEFAULT 0,
+    completed_last_year INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS manuscripts (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, abstract TEXT NOT NULL,
+    keywords TEXT NOT NULL DEFAULT '[]', submitted_year INTEGER NOT NULL,
+    suggested_reviewers TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'submitted',
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS manuscript_authors (
+    manuscript_id TEXT NOT NULL REFERENCES manuscripts(id),
+    position INTEGER NOT NULL, name TEXT NOT NULL, email TEXT, orcid TEXT,
+    PRIMARY KEY (manuscript_id, position)
+);
+CREATE TABLE IF NOT EXISTS invitations (
+    id TEXT PRIMARY KEY, manuscript_id TEXT NOT NULL, reviewer_id TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL UNIQUE, status TEXT NOT NULL, run_id TEXT,
+    message TEXT, created_at REAL NOT NULL
+);
+
+-- Workflow state, traces, cost ---------------------------------------------
+CREATE TABLE IF NOT EXISTS runs (
+    id TEXT PRIMARY KEY, manuscript_id TEXT NOT NULL, status TEXT NOT NULL,
+    policy TEXT NOT NULL, next_node TEXT, state TEXT, error TEXT,
+    created_at REAL NOT NULL, updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS checkpoints (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, step INTEGER NOT NULL,
+    next_node TEXT, state TEXT NOT NULL, created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_ckpt_run ON checkpoints(run_id, id);
+CREATE TABLE IF NOT EXISTS conflict_reports (
+    run_id TEXT NOT NULL, candidate_id TEXT NOT NULL, verdict TEXT NOT NULL,
+    report TEXT NOT NULL, PRIMARY KEY (run_id, candidate_id)
+);
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, ts REAL NOT NULL,
+    type TEXT NOT NULL, agent TEXT, data TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_events_run ON events(run_id, id);
+CREATE TABLE IF NOT EXISTS llm_calls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT, agent TEXT, provider TEXT,
+    model TEXT, input_tokens INTEGER, output_tokens INTEGER, cost_usd REAL,
+    latency_ms REAL, attempts INTEGER, ok INTEGER, error TEXT, ts REAL
+);
+CREATE TABLE IF NOT EXISTS tool_calls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT, server TEXT, tool TEXT,
+    latency_ms REAL, attempts INTEGER, ok INTEGER, error TEXT, ts REAL
+);
+CREATE TABLE IF NOT EXISTS audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, actor TEXT NOT NULL,
+    action TEXT NOT NULL, details TEXT NOT NULL
+);
+"""
+
+_lock = threading.Lock()
+
+
+def connect(db_path: Path | str) -> sqlite3.Connection:
+    conn = sqlite3.connect(str(db_path), timeout=30, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA busy_timeout=30000")
+    return conn
+
+
+def init_db(db_path: Path | str) -> None:
+    Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+    with closing_conn(db_path) as conn:
+        conn.executescript(SCHEMA)
+
+
+@contextmanager
+def closing_conn(db_path: Path | str) -> Iterator[sqlite3.Connection]:
+    conn = connect(db_path)
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+
+class Store:
+    """Thread-safe tiny DAO used by the app process (not the MCP servers)."""
+
+    def __init__(self, db_path: Path | str):
+        self.db_path = Path(db_path)
+        init_db(self.db_path)
+        self._conn = connect(self.db_path)
+
+    def execute(self, sql: str, params: tuple | list = ()) -> sqlite3.Cursor:
+        with _lock:
+            cur = self._conn.execute(sql, params)
+            self._conn.commit()
+            return cur
+
+    def query(self, sql: str, params: tuple | list = ()) -> list[dict[str, Any]]:
+        with _lock:
+            return [dict(r) for r in self._conn.execute(sql, params).fetchall()]
+
+    def one(self, sql: str, params: tuple | list = ()) -> dict[str, Any] | None:
+        rows = self.query(sql, params)
+        return rows[0] if rows else None
+
+    def audit(self, actor: str, action: str, details: dict) -> None:
+        self.execute("INSERT INTO audit_log(ts, actor, action, details) VALUES (?,?,?,?)",
+                     (time.time(), actor, action, json.dumps(details)))
+
+    def close(self) -> None:
+        self._conn.close()

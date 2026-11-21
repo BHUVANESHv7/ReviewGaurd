@@ -1,0 +1,151 @@
+"""Agent 3 - Conflict Checker: gather evidence via MCP, apply rules, in parallel.
+
+* Manuscript authors are resolved once per run (ORCID -> email -> name).
+* Each candidate is vetted concurrently (bounded by policy.vetting_concurrency);
+  its four lookups also run concurrently.
+* A failed lookup becomes UNVERIFIED for that candidate (R6), never CLEAR.
+* Workload lookup failing only means "load unknown": it cannot hide a conflict.
+"""
+from __future__ import annotations
+
+import asyncio
+
+from app.agents.base import RunContext
+from app.conflict.rules import LOOKUP_FAILED, AuthorContext, CandidateData, ManuscriptContext, evaluate
+from app.mcp_client import ToolError, ToolUnavailable
+from app.schemas import (
+    AffiliationsResult, AuthorRecord, Candidate, CoauthorsResult, ConflictReport, FindAuthorsResult, ReviewerLoad,
+    Verdict, stricter,
+)
+
+
+async def resolve_manuscript_authors(ctx: RunContext, manuscript: dict) -> tuple[ManuscriptContext, list[str]]:
+    year = manuscript["submitted_year"]
+    since = year - ctx.policy.coauthor_window_years
+    authors: list[AuthorContext] = []
+    unresolved: list[str] = []
+    warnings: list[str] = []
+    for a in manuscript["authors"]:
+        found = None
+        for key in ("orcid", "email", "name"):
+            if a.get(key):
+                r = await ctx.toolbox.call("find_authors", {key: a[key]}, FindAuthorsResult, agent="conflict_checker")
+                if r.matches:
+                    found = r
+                    break
+        if not found:
+            unresolved.append(a["name"])
+            warnings.append(f"Manuscript author '{a['name']}' not found in the author database")
+            continue
+        if len(found.matches) > 1:
+            warnings.append(f"Manuscript author '{a['name']}' matches {len(found.matches)} records by "
+                            f"{found.matched_on}; checking conflicts against all of them")
+        for m in found.matches:
+            affs, cos = await asyncio.gather(
+                ctx.toolbox.call("get_affiliations", {"author_id": m.author_id}, AffiliationsResult,
+                                 agent="conflict_checker"),
+                ctx.toolbox.call("get_coauthors", {"author_id": m.author_id, "since_year": since}, CoauthorsResult,
+                                 agent="conflict_checker"))
+            authors.append(AuthorContext(author_id=m.author_id, name=m.name, affiliations=affs.affiliations,
+                                         coauthor_ids={l.coauthor_id for l in cos.links},
+                                         coauthor_names={l.coauthor_id: l.coauthor_name for l in cos.links}))
+    for w in warnings:
+        ctx.tracer.emit("warning", "conflict_checker", message=w)
+    return ManuscriptContext(submitted_year=year, authors=authors, unresolved_authors=unresolved), warnings
+
+
+async def _gather_candidate(ctx: RunContext, c: Candidate, since: int) -> CandidateData:
+    data = CandidateData(candidate_id=c.author_id, name=c.name, record=None, coauthor_links=None, affiliations=None,
+                         load=None, sources=list(c.sources), suggested_email=c.suggested_email, expertise=c.expertise)
+    if c.author_id.startswith("unresolved:"):
+        return data
+    tb = ctx.toolbox
+    calls = {
+        "record": tb.call("get_author", {"author_id": c.author_id}, AuthorRecord, agent="conflict_checker"),
+        "coauthors": tb.call("get_coauthors", {"author_id": c.author_id, "since_year": since}, CoauthorsResult,
+                             agent="conflict_checker"),
+        "affiliations": tb.call("get_affiliations", {"author_id": c.author_id}, AffiliationsResult,
+                                agent="conflict_checker"),
+        "load": tb.call("get_reviewer_load", {"author_id": c.author_id}, ReviewerLoad, agent="conflict_checker"),
+    }
+    results = await asyncio.gather(*calls.values(), return_exceptions=True)
+    for key, res in zip(calls, results):
+        if isinstance(res, BaseException):
+            if not isinstance(res, (ToolError, ToolUnavailable)):
+                raise res
+            if key == "load":
+                ctx.tracer.emit("warning", "conflict_checker", message=f"Load unknown for {c.name}: {res.message}")
+            elif key == "record":
+                # We know the id exists (it came from search); keep a minimal record so other rules still run.
+                data.record = AuthorRecord(author_id=c.author_id, name=c.name)
+                data.fetch_errors[key] = res.message
+            else:
+                data.fetch_errors[key] = res.message
+            continue
+        if key == "record":
+            data.record = res
+        elif key == "coauthors":
+            data.coauthor_links = res.links
+        elif key == "affiliations":
+            data.affiliations = res.affiliations
+        elif key == "load":
+            data.load = res
+    return data
+
+
+def _lookup_failed(report: dict | ConflictReport) -> bool:
+    r = report if isinstance(report, ConflictReport) else ConflictReport.model_validate(report)
+    return any(h.rule_id == "R6" and h.message == LOOKUP_FAILED for h in r.hits)
+
+
+def merge_reports(old: ConflictReport | None, new: ConflictReport, tracer=None) -> ConflictReport:
+    """Combine a re-vet with an earlier report of the same candidate.
+
+    * The re-vet ran cleanly (no failed lookups): it supersedes an old report that was
+      UNVERIFIED only because a lookup failed (safe reprocessing).
+    * Otherwise the two disagree on incomplete data: the stricter verdict wins, and we log it.
+    """
+    if old is None:
+        return new
+    if not _lookup_failed(new) and _lookup_failed(old):
+        if tracer:
+            tracer.emit("revetted", "conflict_checker", candidate=new.candidate_id,
+                        before=old.verdict.value, after=new.verdict.value)
+        return new
+    if old.verdict == new.verdict:
+        return new
+    winner = new if stricter(old.verdict, new.verdict) == new.verdict else old
+    if tracer:
+        tracer.emit("conflict_resolved", "conflict_checker", candidate=new.candidate_id,
+                    verdicts=[old.verdict.value, new.verdict.value], kept=winner.verdict.value,
+                    rule="stricter verdict wins")
+    return winner
+
+
+async def run(ctx: RunContext, ms: ManuscriptContext, candidates: list[Candidate],
+              already: dict[str, dict]) -> dict[str, ConflictReport]:
+    """Vet new candidates, and re-vet earlier ones whose lookups failed (retry on the next round)."""
+    since = ms.submitted_year - ctx.policy.coauthor_window_years
+    sem = asyncio.Semaphore(ctx.policy.vetting_concurrency)
+    reports: dict[str, ConflictReport] = {}
+
+    async def vet(c: Candidate) -> None:
+        async with sem:
+            data = await _gather_candidate(ctx, c, since)
+            rep = evaluate(data, ms, ctx.policy)
+            prev = ConflictReport.model_validate(already[c.author_id]) if c.author_id in already else None
+            rep = merge_reports(prev, rep, ctx.tracer)
+            reports[c.author_id] = rep
+            ctx.store.execute("INSERT OR REPLACE INTO conflict_reports VALUES (?,?,?,?)",
+                              (ctx.run_id, c.author_id, rep.verdict.value, rep.model_dump_json()))
+            ctx.tracer.emit("candidate_vetted", "conflict_checker", candidate=c.author_id, name=c.name,
+                            verdict=rep.verdict.value, rules=[h.rule_id for h in rep.hits],
+                            overloaded=rep.overloaded)
+
+    todo = [c for c in candidates if c.author_id not in already or _lookup_failed(already[c.author_id])]
+    await asyncio.gather(*(vet(c) for c in todo))
+    return reports
+
+
+def count_usable(reports: dict[str, dict]) -> int:
+    return sum(1 for r in reports.values() if r["verdict"] == Verdict.CLEAR.value and not r["overloaded"])

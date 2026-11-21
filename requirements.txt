@@ -1,0 +1,12 @@
+# Tested with Python 3.13 (needs >= 3.10)
+mcp>=2.3,<3          # official MCP Python SDK 2.x (MCPServer + Client)
+pydantic>=2.7
+starlette>=0.40
+uvicorn>=0.30
+sse-starlette>=2.0
+scikit-learn>=1.4
+numpy>=1.26
+PyYAML>=6.0
+requests>=2.31
+pytest>=8.0
+playwright>=1.40     # optional: only for dashboard screenshots

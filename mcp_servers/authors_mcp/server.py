@@ -1,0 +1,164 @@
+"""authors-mcp: read-only scholarly data (experts, co-authors, affiliations).
+
+Run standalone:  python -m mcp_servers.authors_mcp.server   (stdio transport)
+Error contract: messages start with TRANSIENT: (safe to retry) or
+NOT_FOUND:/INVALID:/PERMANENT: (do not retry).
+"""
+from __future__ import annotations
+
+import logging
+import sqlite3
+import sys
+import threading
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from mcp.server.mcpserver import MCPServer  # noqa: E402
+from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
+
+from app.config import get_settings  # noqa: E402
+from app.db import connect  # noqa: E402
+from app.schemas import (  # noqa: E402
+    AffiliationsResult, Affiliation, AuthorRecord, CoauthorLink, CoauthorsResult, ExpertHit,
+    FindAuthorsResult, MatchedWork, SearchExpertsResult,
+)
+from data.generate_sample import name_key  # noqa: E402
+from mcp_servers.authors_mcp.expertise import ExpertiseIndex  # noqa: E402
+from mcp_servers.faults import inject  # noqa: E402
+
+logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
+mcp = MCPServer("authors-mcp", instructions="Scholarly author data: expertise search, co-authorship, affiliations.",
+                log_level="WARNING")
+
+_index: ExpertiseIndex | None = None
+_index_lock = threading.Lock()
+
+
+def _db() -> sqlite3.Connection:
+    path = get_settings().db_path
+    if not Path(path).exists():
+        raise ToolError(f"PERMANENT: database not found at {path}")
+    return connect(path)
+
+
+def _get_index() -> ExpertiseIndex:
+    global _index
+    with _index_lock:
+        if _index is None:
+            conn = _db()
+            try:
+                _index = ExpertiseIndex(conn)
+            finally:
+                conn.close()
+        return _index
+
+
+def _require_author(conn: sqlite3.Connection, author_id: str) -> sqlite3.Row:
+    row = conn.execute("SELECT * FROM authors WHERE id = ?", (author_id,)).fetchone()
+    if row is None:
+        raise ToolError(f"NOT_FOUND: author {author_id}")
+    return row
+
+
+@mcp.tool()
+def search_experts(query: str, top_k: int = 25, exclude_ids: list[str] | None = None,
+                   method: str = "hybrid") -> SearchExpertsResult:
+    """Rank authors by expertise for a manuscript query (hybrid TF-IDF + BM25 with RRF).
+    Each hit cites the author's best-matching papers."""
+    inject("search_experts")
+    if not 1 <= top_k <= 200:
+        raise ToolError("INVALID: top_k must be between 1 and 200")
+    if method not in ("hybrid", "tfidf", "bm25"):
+        raise ToolError("INVALID: method must be hybrid, tfidf or bm25")
+    hits = _get_index().search(query, top_k, set(exclude_ids or []), method)
+    return SearchExpertsResult(method=method, hits=[
+        ExpertHit(author_id=h.author_id, name=h.name, score=h.score, rank=h.rank,
+                  matched_works=[MatchedWork(**w) for w in h.matched_works]) for h in hits])
+
+
+@mcp.tool()
+def find_authors(name: str | None = None, email: str | None = None, orcid: str | None = None) -> FindAuthorsResult:
+    """Resolve a person to author records. Tries ORCID, then email, then exact normalised name.
+    Several matches means the identity is ambiguous."""
+    inject("find_authors")
+    if not (name or email or orcid):
+        raise ToolError("INVALID: give at least one of name, email, orcid")
+    conn = _db()
+    try:
+        for field, value, sql in (
+            ("orcid", orcid, "SELECT * FROM authors WHERE orcid = ?"),
+            ("email", email.lower() if email else None, "SELECT * FROM authors WHERE lower(email) = ?"),
+            ("name", name_key(name) if name else None, "SELECT * FROM authors WHERE name_key = ?"),
+        ):
+            if value:
+                rows = conn.execute(sql, (value,)).fetchall()
+                if rows:
+                    return FindAuthorsResult(matched_on=field, matches=[_record(conn, r) for r in rows])
+        return FindAuthorsResult(matched_on=None, matches=[])
+    finally:
+        conn.close()
+
+
+def _record(conn: sqlite3.Connection, r: sqlite3.Row) -> AuthorRecord:
+    twins = [x["id"] for x in conn.execute("SELECT id FROM authors WHERE name_key = ? AND id != ?",
+                                           (r["name_key"], r["id"]))]
+    return AuthorRecord(author_id=r["id"], name=r["name"], orcid=r["orcid"], email=r["email"], same_name_ids=twins)
+
+
+@mcp.tool()
+def get_author(author_id: str) -> AuthorRecord:
+    """Profile of one author, including other records that share the same name."""
+    inject("get_author")
+    conn = _db()
+    try:
+        return _record(conn, _require_author(conn, author_id))
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def get_coauthors(author_id: str, since_year: int) -> CoauthorsResult:
+    """Every co-authorship of this author from since_year onwards, with the paper as evidence."""
+    inject("get_coauthors")
+    conn = _db()
+    try:
+        _require_author(conn, author_id)
+        rows = conn.execute("""
+            SELECT o.author_id AS cid, a.name AS cname, w.id AS wid, w.title, w.year, w.doi
+            FROM authorships me
+            JOIN authorships o ON o.work_id = me.work_id AND o.author_id != me.author_id
+            JOIN works w ON w.id = me.work_id
+            JOIN authors a ON a.id = o.author_id
+            WHERE me.author_id = ? AND w.year >= ?
+            ORDER BY w.year DESC, w.id
+        """, (author_id, since_year)).fetchall()
+        return CoauthorsResult(author_id=author_id, since_year=since_year, links=[
+            CoauthorLink(coauthor_id=r["cid"], coauthor_name=r["cname"], work_id=r["wid"], title=r["title"],
+                         year=r["year"], doi=r["doi"]) for r in rows])
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def get_affiliations(author_id: str) -> AffiliationsResult:
+    """Current and past institutions (end_year null means current)."""
+    inject("get_affiliations")
+    conn = _db()
+    try:
+        _require_author(conn, author_id)
+        rows = conn.execute("""
+            SELECT i.id, i.ror_id, i.name, i.email_domain, f.start_year, f.end_year
+            FROM author_affiliations f JOIN institutions i ON i.id = f.institution_id
+            WHERE f.author_id = ? ORDER BY f.start_year
+        """, (author_id,)).fetchall()
+        return AffiliationsResult(author_id=author_id, affiliations=[
+            Affiliation(institution_id=r["id"], ror_id=r["ror_id"], name=r["name"], email_domain=r["email_domain"],
+                        start_year=r["start_year"], end_year=r["end_year"]) for r in rows])
+    finally:
+        conn.close()
+
+
+if __name__ == "__main__":
+    mcp.run()

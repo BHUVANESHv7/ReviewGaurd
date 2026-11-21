@@ -1,0 +1,161 @@
+"""Run lifecycle: create, execute in the background, approve, resume.
+
+Status flow:  pending -> running -> awaiting_approval -> running -> completed
+                                 \\-> failed (resumable from its last checkpoint)
+Runs execute as asyncio background tasks, at most `max_concurrent_runs` at a
+time (others wait as `pending`). Each run gets its own MCP connections.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+import uuid
+
+from app.agents.base import RunContext
+from app.config import Settings, get_settings
+from app.conflict.policy import load_policy
+from app.db import Store
+from app.graph.engine import Runner
+from app.graph.workflow import build_graph
+from app.llm import LLMClient, Provider
+from app.mcp_client import ServerSpec, Toolbox
+from app.observability import Tracer, log
+from app.schemas import ApproveRequest, Policy, Verdict
+
+
+class RunError(Exception):
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+class JobManager:
+    def __init__(self, store: Store, settings: Settings | None = None, providers: list[Provider] | None = None,
+                 servers: list[ServerSpec] | None = None, server_env: dict[str, str] | None = None):
+        self.store = store
+        self.settings = settings or get_settings()
+        self.providers = providers  # None = build from env
+        self.servers = servers
+        self.server_env = server_env or {}
+        self.sem = asyncio.Semaphore(self.settings.max_concurrent_runs)
+        self.tasks: dict[str, asyncio.Task] = {}
+
+    # ---------------------------------------------------------- creation --
+    def create_run(self, manuscript_id: str, overrides: dict | None = None) -> str:
+        if not self.store.one("SELECT 1 FROM manuscripts WHERE id=?", (manuscript_id,)):
+            raise RunError(f"manuscript {manuscript_id} not found", 404)
+        try:
+            policy = load_policy(self.settings.policy_path, overrides)
+        except Exception as e:  # pydantic validation error -> 400
+            raise RunError(f"invalid policy override: {e}") from e
+        run_id = f"run-{uuid.uuid4().hex[:10]}"
+        now = time.time()
+        self.store.execute("INSERT INTO runs VALUES (?,?,?,?,?,?,?,?,?)",
+                           (run_id, manuscript_id, "pending", policy.model_dump_json(), "load_manuscript", None, None,
+                            now, now))
+        state = {"run_id": run_id, "manuscript_id": manuscript_id, "warnings": [], "widen_round": 0, "_step": 0}
+        self.store.execute("INSERT INTO checkpoints(run_id, step, next_node, state, created_at) VALUES (?,?,?,?,?)",
+                           (run_id, 0, "load_manuscript", json.dumps(state), now))
+        Tracer(self.store, run_id).emit("status", None, status="pending", manuscript_id=manuscript_id,
+                                        policy=policy.model_dump())
+        return run_id
+
+    # --------------------------------------------------------- execution --
+    def start(self, run_id: str) -> asyncio.Task:
+        task = asyncio.create_task(self.execute(run_id))
+        self.tasks[run_id] = task
+        return task
+
+    async def execute(self, run_id: str) -> dict:
+        row = self.store.one("SELECT * FROM runs WHERE id=?", (run_id,))
+        if not row:
+            raise RunError(f"run {run_id} not found", 404)
+        policy = Policy.model_validate_json(row["policy"])
+        tracer = Tracer(self.store, run_id)
+        state, next_node = Runner.latest(self.store, run_id)
+        if next_node is None:
+            return state
+        async with self.sem:
+            self._status(run_id, "running")
+            tracer.emit("status", None, status="running", resume_from=next_node)
+            try:
+                async with Toolbox(tracer, self.settings, servers=self.servers, env=self.server_env,
+                                   concurrency=policy.vetting_concurrency) as tb:
+                    ctx = RunContext(run_id=run_id, store=self.store, tracer=tracer, toolbox=tb,
+                                     llm=LLMClient(tracer, self.providers, self.settings), policy=policy,
+                                     settings=self.settings)
+                    runner = Runner(build_graph(policy), self.store, tracer, self.settings.max_steps,
+                                    self.settings.max_run_seconds)
+                    return await runner.run(run_id, state, ctx, start=next_node)
+            except Exception as e:  # noqa: BLE001 - any failure leaves a resumable run
+                msg = f"{type(e).__name__}: {e}"
+                self.store.execute("UPDATE runs SET status='failed', error=?, updated_at=? WHERE id=?",
+                                   (msg[:1000], time.time(), run_id))
+                tracer.emit("status", None, status="failed", error=msg[:500], resumable=True)
+                log.error("run failed", extra={"extra_fields": {"run_id": run_id, "error": msg}})
+                return state
+
+    def _status(self, run_id: str, status: str) -> None:
+        self.store.execute("UPDATE runs SET status=?, error=NULL, updated_at=? WHERE id=?",
+                           (status, time.time(), run_id))
+
+    # ---------------------------------------------------------- approval --
+    def approve(self, run_id: str, req: ApproveRequest) -> None:
+        row = self.store.one("SELECT status FROM runs WHERE id=?", (run_id,))
+        if not row:
+            raise RunError(f"run {run_id} not found", 404)
+        if row["status"] not in ("awaiting_approval", "completed_with_errors"):
+            raise RunError(f"run is {row['status']}; approval only allowed when awaiting_approval", 409)
+        state, next_node = Runner.latest(self.store, run_id)
+        reports = state.get("reports", {})
+        problems = []
+        for rid in req.reviewer_ids:
+            rep = reports.get(rid)
+            if rep is None:
+                problems.append(f"{rid}: not a vetted candidate for this run")
+            elif rep["verdict"] == Verdict.CONFLICT.value:
+                problems.append(f"{rid}: has a CONFLICT and cannot be invited")
+            elif rep["verdict"] in (Verdict.FLAG.value, Verdict.UNVERIFIED.value) and rid not in req.override_ids:
+                problems.append(f"{rid}: is {rep['verdict']}; add it to override_ids to accept it explicitly")
+            elif rid.startswith("unresolved:"):
+                problems.append(f"{rid}: unresolved person cannot be invited")
+        if problems:
+            raise RunError("; ".join(problems), 422)
+        state["approval"] = req.model_dump()
+        resume_at = next_node or "send_invitations"
+        self.store.execute("INSERT INTO checkpoints(run_id, step, next_node, state, created_at) VALUES (?,?,?,?,?)",
+                           (run_id, state.get("_step", 0), resume_at, json.dumps(state, default=str), time.time()))
+        self.store.execute("UPDATE runs SET status='pending', next_node=?, updated_at=? WHERE id=?",
+                           (resume_at, time.time(), run_id))
+        self.store.audit(req.editor, "approved", {"run_id": run_id, **req.model_dump()})
+        Tracer(self.store, run_id).emit("approved", None, editor=req.editor, reviewer_ids=req.reviewer_ids,
+                                        override_ids=req.override_ids)
+
+    def resume(self, run_id: str) -> None:
+        row = self.store.one("SELECT status FROM runs WHERE id=?", (run_id,))
+        if not row:
+            raise RunError(f"run {run_id} not found", 404)
+        if row["status"] != "failed":
+            raise RunError(f"only failed runs can be resumed (run is {row['status']})", 409)
+        self.store.execute("UPDATE runs SET status='pending', updated_at=? WHERE id=?", (time.time(), run_id))
+        Tracer(self.store, run_id).emit("status", None, status="pending", resumed=True)
+
+
+def run_view(store: Store, run_id: str) -> dict:
+    row = store.one("SELECT * FROM runs WHERE id=?", (run_id,))
+    if not row:
+        raise RunError(f"run {run_id} not found", 404)
+    state = json.loads(row["state"]) if row["state"] else {}
+    return {
+        "run_id": run_id, "manuscript_id": row["manuscript_id"], "status": row["status"],
+        "next_node": row["next_node"], "error": row["error"], "policy": json.loads(row["policy"]),
+        "warnings": state.get("warnings", []), "topics": state.get("topics"),
+        "topics_provider": state.get("topics_provider"), "widen_round": state.get("widen_round", 0),
+        "shortlist": state.get("shortlist", []), "categories": state.get("categories", {}),
+        "reports": state.get("reports", {}),
+        "candidates": {k: {"name": v["name"], "sources": v["sources"], "expertise": v["expertise"],
+                           "matched_works": v["matched_works"][:2]} for k, v in state.get("candidates", {}).items()},
+        "approval": state.get("approval"), "invitations": state.get("invitations", []),
+        "send_errors": state.get("send_errors", []),
+    }

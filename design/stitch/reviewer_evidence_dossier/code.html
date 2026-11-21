@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/><meta content="mobile_stack" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&amp;family=Source+Sans+3:ital,wght@0,400;0,500;0,600;1,400&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{width:100vw;margin:0;padding:0;}body{overscroll-behavior:none;}.pb-safe{padding-bottom:env(safe-area-inset-bottom,0px);}.pt-safe{padding-top:env(safe-area-inset-top,0px);}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { "colors": { "surface-tint": "#505f77", "on-error-container": "#93000a", "tertiary-fixed-dim": "#ffb3af", "inverse-primary": "#b8c7e3", "surface": "#f8f9ff", "on-secondary-fixed-variant": "#00513e", "surface-container-lowest": "#ffffff", "primary-container": "#132338", "surface-dim": "#d0dbed", "surface-container-high": "#dfe9fb", "surface-bright": "#f8f9ff", "primary-fixed-dim": "#b8c7e3", "on-secondary-fixed": "#002117", "on-primary": "#ffffff", "secondary-fixed": "#98f4d3", "on-error": "#ffffff", "on-tertiary-fixed": "#410005", "on-surface-variant": "#44474d", "surface-container": "#e5eeff", "on-primary-fixed": "#0b1c31", "primary-fixed": "#d4e3ff", "tertiary-fixed": "#ffdad7", "background": "#f8f9ff", "primary": "#000c1f", "surface-container-highest": "#d9e3f5", "surface-variant": "#d9e3f5", "secondary": "#006c53", "outline": "#75777d", "on-tertiary": "#ffffff", "on-tertiary-container": "#ef5455", "error-container": "#ffdad6", "on-secondary": "#ffffff", "secondary-container": "#95f1d0", "on-background": "#121c29", "inverse-on-surface": "#eaf1ff", "on-secondary-container": "#007057", "on-tertiary-fixed-variant": "#91081a", "inverse-surface": "#27313f", "error": "#ba1a1a", "on-primary-container": "#7b8ba4", "on-surface": "#121c29", "surface-container-low": "#eff4ff", "on-primary-fixed-variant": "#38485e", "tertiary-container": "#4e0008", "tertiary": "#240002", "secondary-fixed-dim": "#7cd8b8", "outline-variant": "#c4c6cd" }, "borderRadius": { "DEFAULT": "0.125rem", "lg": "0.25rem", "xl": "0.5rem", "full": "0.75rem" }, "spacing": { "space-md": "0.75rem", "margin": "1rem", "gutter-lg": "1.5rem", "space-2xl": "2rem", "gutter": "1rem", "space-xl": "1.5rem", "space-sm": "0.5rem", "margin-md": "1.5rem", "space-lg": "1rem", "space-xs": "0.25rem", "margin-lg": "2.5rem" }, "fontFamily": { "body-lg": ["\"Source Sans 3\""], "label-lg": ["JetBrains Mono"], "body-sm": ["\"Source Sans 3\""], "body-md": ["\"Source Sans 3\""], "headline-lg-mobile": ["Newsreader"], "label-md": ["JetBrains Mono"], "headline-xl": ["Newsreader"], "headline-xl-mobile": ["Newsreader"], "headline-lg": ["Newsreader"], "headline-sm": ["Newsreader"], "headline-md": ["Newsreader"], "label-sm": ["JetBrains Mono"] }, "fontSize": { "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }], "label-lg": ["13px", { "lineHeight": "18px", "letterSpacing": "0.02em", "fontWeight": "500" }], "body-sm": ["12px", { "lineHeight": "18px", "fontWeight": "400" }], "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }], "headline-lg-mobile": ["22px", { "lineHeight": "30px", "fontWeight": "600" }], "label-md": ["11px", { "lineHeight": "16px", "letterSpacing": "0.04em", "fontWeight": "500" }], "headline-xl": ["36px", { "lineHeight": "44px", "fontWeight": "600" }], "headline-xl-mobile": ["28px", { "lineHeight": "36px", "fontWeight": "600" }], "headline-lg": ["28px", { "lineHeight": "36px", "fontWeight": "600" }], "headline-sm": ["18px", { "lineHeight": "24px", "fontWeight": "500" }], "headline-md": ["22px", { "lineHeight": "28px", "fontWeight": "500" }], "label-sm": ["10px", { "lineHeight": "14px", "letterSpacing": "0.05em", "fontWeight": "500" }] } } } }</script></head><body class="bg-surface font-body-md text-on-surface antialiased"><header class="fixed top-0 w-full z-50 bg-surface/85 backdrop-blur-xl pt-safe shadow-[0_1px_8px_rgba(0,0,0,0.04)]"><div class="h-16 px-margin flex items-center justify-between gap-space-sm"><div class="flex items-center gap-space-xs min-w-0"><button class="w-11 h-11 -ml-space-xs flex items-center justify-center text-on-surface hover:text-primary transition-colors" onclick="history.back()"><span class="material-symbols-outlined text-[20px]">arrow_back</span></button><h1 class="font-headline-sm text-headline-sm text-primary tracking-tight font-semibold truncate">Reviewer Dossier</h1></div><div class="flex items-center gap-space-sm shrink-0"><div class="flex items-center px-space-xs py-0.5 rounded bg-surface-container text-on-surface-variant font-label-sm text-label-sm uppercase font-medium">Dossier</div><img alt="Profile" class="w-8 h-8 rounded-full object-cover shadow-[0_1px_4px_rgba(19,35,56,0.1)]" src="https://lh3.googleusercontent.com/aida/ALJJyrCrV9BeFrB2bLR5sJaI-8FYRxajlkDBwCTDbLndBcPt7MQ4OQ0DFBvJuK1BWe9PGbXFzbFSus5ohED0b3Jd5aerbAJjTpR4a665kJe0ui9fi411IEfxlAaEzw7N2yT9bSFMX-WHFRFGDTRYgY1fGI_LArX6qUs4out0dQPmk8EZ04AAb98Ez-yutCuLChx9PREHFJipw7YsF7UE6YC-rzIOKqwSl2eL1-NU9pZjn_JK"/></div></div></header><main class="flex flex-col relative w-full pt-16 pb-margin bg-surface min-h-screen"><div class="flex flex-col w-full pb-10">
+<!-- Sub-Navigation & Metadata Bar -->
+<div class="px-margin pt-space-xs pb-space-sm flex items-center justify-between">
+<button class="inline-flex items-center gap-1.5 text-on-surface-variant hover:text-primary transition-colors py-1" onclick="history.back()">
+<span class="material-symbols-outlined text-[16px]">arrow_back</span>
+<span class="font-label-md text-label-md tracking-wider uppercase font-semibold">Back to Shortlist</span>
+</button>
+<div class="flex items-center gap-1.5 px-space-xs py-0.5 rounded bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm font-medium">
+<span class="w-1.5 h-1.5 rounded-full bg-on-tertiary-fixed-variant animate-pulse"></span>
+      REF: RV-2114
+    </div>
+</div>
+<!-- Candidate Identity Card -->
+<div class="px-margin mb-space-md">
+<div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm">
+<div class="flex items-start justify-between gap-space-sm mb-space-xs">
+<div class="min-w-0">
+<div class="flex items-center gap-2 mb-0.5">
+<h2 class="font-headline-lg-mobile text-headline-lg-mobile font-semibold text-primary truncate">Dr. Wei Zhang, Ph.D.</h2>
+</div>
+<p class="font-body-md text-body-md text-on-surface-variant leading-snug">
+            Associate Professor of Computational Chemistry, Oxford Bioinformatics
+          </p>
+</div>
+<img class="w-14 h-14 rounded-full object-cover shrink-0 shadow-sm" data-alt="Scholarly photographic headshot of an East Asian male academic professor wearing round tortoiseshell glasses and a navy tailored jacket in a modern academic research library, soft natural window lighting, dignified editorial composition." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBlZV9LCU4w-jSgB__YxP5SJP96peVTuDfZKsTnZg7Q72w-PR0rl_xC26Q2GFYCKmQitKA_iGKArbX6xy3ZdafYYWz9pnhj0DnXcIxj1JNsPeMupJT0pqJzQw8UJ6lWChw13S6zCk-bHTEZSXh2ZZ5UYYIcb_tDu9KVikZoZGBp7Vq68CVXwi-mT5CPYyfIe4_r507d-WYQJeRTAbRNWQFCt5mFNytOOahHxnH0Xow"/>
+</div>
+<div class="mt-space-sm pt-space-xs flex flex-wrap gap-2 text-on-surface-variant font-label-md text-label-md">
+<span class="inline-flex items-center gap-1 bg-surface-container px-2 py-0.5 rounded">
+<span class="material-symbols-outlined text-[14px] text-secondary">verified_user</span>
+          ORCID: 0000-0002-1825-0097
+        </span>
+<span class="inline-flex items-center gap-1 bg-surface-container px-2 py-0.5 rounded">
+<span class="material-symbols-outlined text-[14px] text-surface-tint">mail</span>
+          @stats.ox.ac.uk
+        </span>
+<span class="inline-flex items-center gap-1 bg-surface-container px-2 py-0.5 rounded">
+<span class="material-symbols-outlined text-[14px] text-surface-tint">analytics</span>
+          h-index: 28
+        </span>
+</div>
+</div>
+</div>
+<!-- Hero Verdict Banner -->
+<div class="px-margin mb-space-lg">
+<div class="bg-tertiary-fixed rounded-xl p-space-md shadow-sm relative overflow-hidden">
+<div class="absolute -right-6 -bottom-6 w-28 h-28 rounded-full bg-on-tertiary-container/10 pointer-events-none"></div>
+<div class="flex items-start gap-space-sm relative z-10">
+<div class="w-8 h-8 rounded-lg bg-tertiary-container text-on-tertiary flex items-center justify-center shrink-0 shadow-sm mt-0.5">
+<span class="material-symbols-outlined text-[18px]">warning</span>
+</div>
+<div class="min-w-0 flex-1">
+<div class="flex items-center justify-between gap-1 mb-1">
+<span class="font-label-md text-label-md uppercase tracking-wider font-semibold text-on-tertiary-fixed-variant">
+              Verdict: FLAG DETECTED
+            </span>
+<span class="font-label-sm text-label-sm bg-tertiary-container text-on-tertiary px-1.5 py-0.5 rounded">
+              Rule R3
+            </span>
+</div>
+<h3 class="font-headline-sm text-headline-sm font-semibold text-on-tertiary-fixed leading-tight mb-1">
+            Potential Institutional Overlap Detected
+          </h3>
+<p class="font-body-sm text-body-sm text-on-tertiary-fixed-variant leading-relaxed">
+            Requires explicit Senior Editor sign-off and audit justification prior to invitation dispatch.
+          </p>
+</div>
+</div>
+</div>
+</div>
+<!-- Match Diagnostics & Metric Pulse -->
+<div class="px-margin mb-space-lg">
+<div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm">
+<div class="flex items-center justify-between mb-space-sm">
+<h4 class="font-label-lg text-label-lg font-semibold text-primary uppercase tracking-wide flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px] text-secondary">psychology</span>
+          Expertise Match Diagnostics
+        </h4>
+<div class="flex items-center gap-1 bg-secondary-container px-2 py-0.5 rounded text-on-secondary-container font-label-md text-label-md font-semibold">
+<span>SCORE</span>
+<span class="font-headline-sm text-headline-sm leading-none">0.88</span>
+</div>
+</div>
+<!-- Relevance Meter Chart -->
+<div class="space-y-2 mb-space-md">
+<div>
+<div class="flex justify-between items-center text-on-surface-variant font-label-sm text-label-sm mb-1">
+<span>Overall Alignment (MeSH &amp; Graph Vector)</span>
+<span class="font-semibold text-primary">88.4%</span>
+</div>
+<div class="w-full h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="h-full bg-secondary rounded-full" style="width: 88.4%"></div>
+</div>
+</div>
+</div>
+<!-- Top Matched Papers -->
+<div class="space-y-2">
+<div class="p-space-sm bg-surface-container-low rounded-lg">
+<div class="flex items-start justify-between gap-2">
+<p class="font-body-md text-body-md text-on-surface font-semibold leading-snug">
+<em>Geometric deep learning for ligand binding affinities</em>
+</p>
+<span class="shrink-0 bg-secondary-container text-on-secondary-container font-label-sm text-label-sm font-semibold px-1.5 py-0.5 rounded">
+              94% Match
+            </span>
+</div>
+<div class="flex items-center gap-2 mt-1 font-label-sm text-label-sm text-on-surface-variant">
+<span>J. Med Chem 2024</span>
+<span>•</span>
+<span class="font-mono text-surface-tint">doi:10.1021/acs.jmc.4c011</span>
+</div>
+</div>
+<div class="p-space-sm bg-surface-container-low rounded-lg">
+<div class="flex items-start justify-between gap-2">
+<p class="font-body-md text-body-md text-on-surface font-semibold leading-snug">
+<em>Message passing neural networks for small molecule solubility</em>
+</p>
+<span class="shrink-0 bg-surface-container text-on-surface-variant font-label-sm text-label-sm font-semibold px-1.5 py-0.5 rounded">
+              87% Match
+            </span>
+</div>
+<div class="flex items-center gap-2 mt-1 font-label-sm text-label-sm text-on-surface-variant">
+<span>Bioinformatics 2022</span>
+<span>•</span>
+<span class="font-mono text-surface-tint">doi:10.1093/bioinf/btac219</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Deep Evidence Citations Section -->
+<div class="px-margin mb-space-lg">
+<div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm">
+<h4 class="font-label-lg text-label-lg font-semibold text-primary uppercase tracking-wide flex items-center gap-1.5 mb-space-sm">
+<span class="material-symbols-outlined text-[16px] text-surface-tint">find_in_page</span>
+        Deep Evidence Citations &amp; Graph Trace
+      </h4>
+<!-- Visual Evidence Banner with subtle photo cue -->
+<div class="relative rounded-lg overflow-hidden mb-space-sm">
+<div class="bg-cover bg-center w-full h-24" data-alt="Abstract macro shot of dense academic journal research archive shelves, illuminated by warm overhead task lighting with deep indigo shadows and amber accents, conveying rigorous archival scholarly inquiry." style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuApWadmy8wuJQoJ0CKPaWKxM0hqEDXhfnVGPFBH7ERePqYk46gQu_d0xKrlPHK5I511_OU_K0OBVAf3SkS8ArEXpkyzc51xPwkv6KajHb8oOC68jmzXBI1Hv5ANbvRRvM5KyMY7VjFSeLkKQE9ES8JgbViM5Xu8ih2C0nAtD30cTj5idq6EM8j1Mdv2718uwRPGdWq09Q6KbD8ioW7zLKpkUXXGDpWPq_jXISb7kDs')"></div>
+<div class="absolute inset-0 bg-primary/75 p-space-sm flex flex-col justify-end">
+<span class="font-label-sm text-label-sm text-primary-fixed uppercase tracking-wider">Provenance Graph v4.8</span>
+<p class="font-body-sm text-body-sm text-on-primary font-medium">Cross-referenced against 1.2M PubMed &amp; OpenAlex graph nodes</p>
+</div>
+</div>
+<!-- Specific Evidence Callouts -->
+<div class="space-y-space-sm">
+<div class="p-space-sm bg-tertiary-fixed/30 rounded-lg">
+<div class="flex items-center gap-1.5 text-on-tertiary-fixed-variant font-label-md text-label-md font-semibold mb-1">
+<span class="material-symbols-outlined text-[15px]">history_edu</span>
+            Affiliation Record: Ridgeview Institute Postdoctoral Roster (2018–2021)
+          </div>
+<p class="font-body-sm text-body-sm text-on-surface leading-snug">
+            Identified simultaneous tenure in the Department of Structural Biology while manuscript co-author <strong class="font-semibold text-primary">Dr. Amara Haddad</strong> served as Research Fellow. Co-location confirmed, but no joint lab head detected.
+          </p>
+<div class="mt-2 flex items-center justify-between text-on-surface-variant font-label-sm text-label-sm">
+<span>Confidence: 98.4%</span>
+<span class="font-mono text-primary font-medium">SOURCE_ID #RV-AFF-9021</span>
+</div>
+</div>
+<div class="p-space-sm bg-surface-container-low rounded-lg">
+<div class="flex items-center gap-1.5 text-on-surface font-label-md text-label-md font-semibold mb-1">
+<span class="material-symbols-outlined text-[15px] text-secondary">fact_check</span>
+            Publication Analysis: 42 papers indexed · 0 co-authored with Dr. Omar Keller
+          </div>
+<p class="font-body-sm text-body-sm text-on-surface-variant leading-snug">
+            Complete bibliometric scan reveals zero shared authorship instances with lead corresponding author across a 10-year rolling window.
+          </p>
+</div>
+</div>
+</div>
+</div>
+<!-- Verification Matrix (R1 - R8) -->
+<div class="px-margin mb-space-lg">
+<div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm">
+<div class="flex items-center justify-between mb-space-sm">
+<h4 class="font-label-lg text-label-lg font-semibold text-primary uppercase tracking-wide flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px] text-surface-tint">checklist_rtl</span>
+          Verification Matrix (Rules R1 – R8)
+        </h4>
+<span class="font-label-sm text-label-sm bg-surface-container text-on-surface-variant px-2 py-0.5 rounded font-mono">
+          7/8 PASSED
+        </span>
+</div>
+<div class="space-y-space-xs">
+<!-- R1 -->
+<div class="p-space-sm bg-surface-container-low rounded-lg flex items-start gap-space-sm">
+<span class="mt-0.5 px-1.5 py-0.5 rounded bg-secondary-container text-on-secondary-container font-label-sm text-label-sm font-semibold shrink-0">
+            R1 PASS
+          </span>
+<div class="min-w-0 flex-1">
+<div class="font-label-md text-label-md font-semibold text-primary">Co-authorship within 3 years</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">
+              No joint publications with manuscript authors (Keller, Haddad, Unknownperson, Chen) since 2020.
+            </p>
+</div>
+<span class="material-symbols-outlined text-[18px] text-secondary shrink-0">check_circle</span>
+</div>
+<!-- R2 -->
+<div class="p-space-sm bg-surface-container-low rounded-lg flex items-start gap-space-sm">
+<span class="mt-0.5 px-1.5 py-0.5 rounded bg-secondary-container text-on-secondary-container font-label-sm text-label-sm font-semibold shrink-0">
+            R2 PASS
+          </span>
+<div class="min-w-0 flex-1">
+<div class="font-label-md text-label-md font-semibold text-primary">Current institution overlap</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">
+              Current: Oxford University. Manuscript authors: MIT, Stanford, Univ. Toronto.
+            </p>
+</div>
+<span class="material-symbols-outlined text-[18px] text-secondary shrink-0">check_circle</span>
+</div>
+<!-- R3 (FLAGGED) -->
+<div class="p-space-sm bg-tertiary-fixed/40 rounded-lg flex items-start gap-space-sm">
+<span class="mt-0.5 px-1.5 py-0.5 rounded bg-tertiary-container text-on-tertiary font-label-sm text-label-sm font-semibold shrink-0">
+            R3 FLAG
+          </span>
+<div class="min-w-0 flex-1">
+<div class="font-label-md text-label-md font-semibold text-on-tertiary-fixed">Former colleague / historical affiliation</div>
+<p class="font-body-sm text-body-sm text-on-tertiary-fixed-variant mt-0.5">
+              Overlapped with author Amara Haddad at Ridgeview Institute (2018–2021, Dept of Structural Biology).
+            </p>
+</div>
+<span class="material-symbols-outlined text-[18px] text-on-tertiary-fixed-variant shrink-0">warning</span>
+</div>
+<!-- R4 -->
+<div class="p-space-sm bg-surface-container-low rounded-lg flex items-start gap-space-sm">
+<span class="mt-0.5 px-1.5 py-0.5 rounded bg-secondary-container text-on-secondary-container font-label-sm text-label-sm font-semibold shrink-0">
+            R4 PASS
+          </span>
+<div class="min-w-0 flex-1">
+<div class="font-label-md text-label-md font-semibold text-primary">Shared collaborators count</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">
+              1 mutual co-author (within acceptable threshold &lt; 3).
+            </p>
+</div>
+<span class="material-symbols-outlined text-[18px] text-secondary shrink-0">check_circle</span>
+</div>
+<!-- R5 -->
+<div class="p-space-sm bg-surface-container-low rounded-lg flex items-start gap-space-sm">
+<span class="mt-0.5 px-1.5 py-0.5 rounded bg-secondary-container text-on-secondary-container font-label-sm text-label-sm font-semibold shrink-0">
+            R5 PASS
+          </span>
+<div class="min-w-0 flex-1">
+<div class="font-label-md text-label-md font-semibold text-primary">Is an author or acknowledged contributor</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">
+              Verified distinct individual. Not listed in manuscript acknowledgments or preprint draft.
+            </p>
+</div>
+<span class="material-symbols-outlined text-[18px] text-secondary shrink-0">check_circle</span>
+</div>
+<!-- R6 -->
+<div class="p-space-sm bg-surface-container-low rounded-lg flex items-start gap-space-sm">
+<span class="mt-0.5 px-1.5 py-0.5 rounded bg-secondary-container text-on-secondary-container font-label-sm text-label-sm font-semibold shrink-0">
+            R6 PASS
+          </span>
+<div class="min-w-0 flex-1">
+<div class="font-label-md text-label-md font-semibold text-primary">Data completeness</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">
+              High confidence (Crossref, PubMed &amp; OpenAlex graph synced).
+            </p>
+</div>
+<span class="material-symbols-outlined text-[18px] text-secondary shrink-0">check_circle</span>
+</div>
+<!-- R7 -->
+<div class="p-space-sm bg-surface-container-low rounded-lg flex items-start gap-space-sm">
+<span class="mt-0.5 px-1.5 py-0.5 rounded bg-secondary-container text-on-secondary-container font-label-sm text-label-sm font-semibold shrink-0">
+            R7 PASS
+          </span>
+<div class="min-w-0 flex-1">
+<div class="font-label-md text-label-md font-semibold text-primary">Suspicious email/domain</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">
+              Official institutional domain verified (@stats.ox.ac.uk, Oxford University).
+            </p>
+</div>
+<span class="material-symbols-outlined text-[18px] text-secondary shrink-0">check_circle</span>
+</div>
+<!-- R8 -->
+<div class="p-space-sm bg-surface-container-low rounded-lg flex items-start gap-space-sm">
+<span class="mt-0.5 px-1.5 py-0.5 rounded bg-secondary-container text-on-secondary-container font-label-sm text-label-sm font-semibold shrink-0">
+            R8 PASS
+          </span>
+<div class="min-w-0 flex-1">
+<div class="font-label-md text-label-md font-semibold text-primary">Reviewer workload</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">
+              1 active review (within maximum concurrent cap of 3).
+            </p>
+</div>
+<span class="material-symbols-outlined text-[18px] text-secondary shrink-0">check_circle</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Editor Override Sign-off Box -->
+<div class="px-margin">
+<div class="bg-surface-container-lowest rounded-xl p-space-md shadow-md">
+<div class="flex items-center gap-2 mb-space-sm pb-space-xs">
+<div class="w-7 h-7 rounded bg-primary-container text-on-primary-container flex items-center justify-center">
+<span class="material-symbols-outlined text-[18px]">gavel</span>
+</div>
+<div>
+<h4 class="font-label-lg text-label-lg font-semibold text-primary uppercase tracking-wide">
+            Senior Editor Exemption Override
+          </h4>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Immutable Audit Trail Action</span>
+</div>
+</div>
+<!-- Interactive Switch Toggle -->
+<div class="flex items-center justify-between p-space-sm bg-surface-container-low rounded-lg mb-space-sm">
+<label class="cursor-pointer min-w-0 pr-2" for="overrideToggle">
+<div class="font-label-md text-label-md font-semibold text-primary">Grant Conflict Exemption Override</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant leading-tight">
+            Certify that historical overlap does not compromise editorial impartiality.
+          </p>
+</label>
+<div class="relative inline-block w-11 h-6 shrink-0">
+<input checked="" class="peer sr-only" id="overrideToggle" type="checkbox"/>
+<div class="w-11 h-6 bg-surface-container-highest peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-secondary"></div>
+</div>
+</div>
+<!-- Audit Reason Input / Selection -->
+<div class="space-y-1 mb-space-md">
+<label class="font-label-sm text-label-sm font-semibold uppercase tracking-wider text-on-surface-variant block" for="auditReason">
+          Editorial Justification Statement
+        </label>
+<div class="relative">
+<textarea class="w-full bg-surface-container-low text-on-surface font-body-sm text-body-sm rounded-lg p-space-sm focus:outline-none focus:bg-surface-container-lowest transition-colors resize-none" id="auditReason" placeholder="Document reasoning..." rows="3">Different lab/division during overlapping years; no shared funding. Verified distinct PIs with Dr. Haddad.</textarea>
+</div>
+<div class="flex items-center justify-between text-on-surface-variant font-label-sm text-label-sm px-1">
+<span>Signed by: Editor-in-Chief E. Vance</span>
+<span class="font-mono">TIMESTAMP: UTC-NOW</span>
+</div>
+</div>
+<!-- Action CTAs -->
+<div class="flex flex-col gap-2">
+<button class="w-full py-3 px-space-md bg-primary-container hover:bg-primary text-on-primary rounded-xl font-label-md text-label-md font-semibold tracking-wide flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.99]" id="btnSaveOverride" onclick="handleSaveOverride(this)">
+<span class="material-symbols-outlined text-[18px]">verified</span>
+          Save Override &amp; Include in Batch
+        </button>
+<button class="w-full py-2.5 px-space-md bg-surface-container text-on-surface-variant hover:text-on-surface rounded-xl font-label-md text-label-md font-medium text-center transition-colors" onclick="history.back()">
+          Dismiss &amp; Return to Roster
+        </button>
+</div>
+</div>
+</div>
+</div>
+<script>
+  function handleSaveOverride(button) {
+    const originalText = button.innerHTML;
+    button.disabled = true;
+    button.innerHTML = `
+      <span class="material-symbols-outlined text-[18px] animate-spin">progress_activity</span>
+      <span>Logging Cryptographic Trace...</span>
+    `;
+    setTimeout(() => {
+      button.className = "w-full py-3 px-space-md bg-secondary text-on-secondary rounded-xl font-label-md text-label-md font-semibold tracking-wide flex items-center justify-center gap-2 shadow-sm transition-all";
+      button.innerHTML = `
+        <span class="material-symbols-outlined text-[18px]">check</span>
+        <span>Exemption Recorded & Dispatched!</span>
+      `;
+      setTimeout(() => {
+        history.back();
+      }, 900);
+    }, 800);
+  }
+</script></main></body></html>

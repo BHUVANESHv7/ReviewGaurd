@@ -1,0 +1,109 @@
+{
+  "conflicts": {
+    "3y": {
+      "candidates_vetted": 232,
+      "accuracy": 1.0,
+      "planted_cases_correct": "37/37",
+      "unsafe_misses": [],
+      "confusion": {
+        "CLEAR": {
+          "CLEAR": 150,
+          "FLAG": 0,
+          "UNVERIFIED": 0,
+          "CONFLICT": 0
+        },
+        "FLAG": {
+          "CLEAR": 0,
+          "FLAG": 9,
+          "UNVERIFIED": 0,
+          "CONFLICT": 0
+        },
+        "UNVERIFIED": {
+          "CLEAR": 0,
+          "FLAG": 0,
+          "UNVERIFIED": 61,
+          "CONFLICT": 0
+        },
+        "CONFLICT": {
+          "CLEAR": 0,
+          "FLAG": 0,
+          "UNVERIFIED": 0,
+          "CONFLICT": 12
+        }
+      },
+      "baseline_top5_problematic": "25/40",
+      "reviewguard_shortlist_problematic": "0/35"
+    },
+    "5y": {
+      "candidates_vetted": 232,
+      "accuracy": 1.0,
+      "planted_cases_correct": "37/37",
+      "unsafe_misses": [],
+      "confusion": {
+        "CLEAR": {
+          "CLEAR": 146,
+          "FLAG": 0,
+          "UNVERIFIED": 0,
+          "CONFLICT": 0
+        },
+        "FLAG": {
+          "CLEAR": 0,
+          "FLAG": 9,
+          "UNVERIFIED": 0,
+          "CONFLICT": 0
+        },
+        "UNVERIFIED": {
+          "CLEAR": 0,
+          "FLAG": 0,
+          "UNVERIFIED": 61,
+          "CONFLICT": 0
+        },
+        "CONFLICT": {
+          "CLEAR": 0,
+          "FLAG": 0,
+          "UNVERIFIED": 0,
+          "CONFLICT": 16
+        }
+      },
+      "baseline_top5_problematic": "29/40",
+      "reviewguard_shortlist_problematic": "0/35"
+    }
+  },
+  "retrieval": {
+    "tfidf": {
+      "ndcg@10": 0.9274,
+      "p@10": 0.5625
+    },
+    "bm25": {
+      "ndcg@10": 0.9485,
+      "p@10": 0.5625
+    },
+    "hybrid": {
+      "ndcg@10": 0.9473,
+      "p@10": 0.5625
+    }
+  },
+  "parallel": {
+    "concurrency_1": {
+      "vet_seconds": 4.18,
+      "candidates": 26
+    },
+    "concurrency_5": {
+      "vet_seconds": 0.84,
+      "candidates": 26
+    },
+    "concurrency_10": {
+      "vet_seconds": 0.48,
+      "candidates": 26
+    }
+  },
+  "faults": {
+    "status": "awaiting_approval",
+    "tool_calls": 113,
+    "retries": 28,
+    "calls_failed_after_retries": 1,
+    "verdicts_differing_from_truth": 1,
+    "of_which_unsafe_clear": 0
+  },
+  "eval_seconds": 76.2
+}

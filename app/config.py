@@ -1,0 +1,43 @@
+"""Central settings, read from environment variables with safe defaults."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _env(name: str, default: str) -> str:
+    return os.environ.get(name, default)
+
+
+@dataclass(frozen=True)
+class Settings:
+    db_path: Path = field(default_factory=lambda: Path(_env("RG_DB_PATH", str(ROOT / "data" / "reviewguard.db"))))
+    policy_path: Path = field(default_factory=lambda: Path(_env("RG_POLICY_PATH", str(ROOT / "config" / "policy.yaml"))))
+    outbox_dir: Path = field(default_factory=lambda: Path(_env("RG_OUTBOX_DIR", str(ROOT / "data" / "outbox"))))
+
+    # LLM providers (tried in this order; the offline heuristic is always last)
+    gemini_api_key: str = field(default_factory=lambda: _env("GEMINI_API_KEY", ""))
+    gemini_model: str = field(default_factory=lambda: _env("RG_GEMINI_MODEL", "gemini-2.5-flash"))
+    openai_api_key: str = field(default_factory=lambda: _env("OPENAI_API_KEY", ""))
+    openai_model: str = field(default_factory=lambda: _env("RG_OPENAI_MODEL", "gpt-4o-mini"))
+    openai_base_url: str = field(default_factory=lambda: _env("RG_OPENAI_BASE_URL", "https://api.openai.com/v1"))
+    llm_timeout_s: float = field(default_factory=lambda: float(_env("RG_LLM_TIMEOUT", "30")))
+    llm_max_retries: int = field(default_factory=lambda: int(_env("RG_LLM_RETRIES", "2")))
+
+    # MCP tool calls
+    tool_timeout_s: float = field(default_factory=lambda: float(_env("RG_TOOL_TIMEOUT", "5")))
+    tool_max_retries: int = field(default_factory=lambda: int(_env("RG_TOOL_RETRIES", "3")))
+    tool_rate_per_s: float = field(default_factory=lambda: float(_env("RG_TOOL_RATE", "200")))
+
+    # Workflow limits
+    max_steps: int = field(default_factory=lambda: int(_env("RG_MAX_STEPS", "30")))
+    max_run_seconds: float = field(default_factory=lambda: float(_env("RG_MAX_RUN_SECONDS", "300")))
+    max_concurrent_runs: int = field(default_factory=lambda: int(_env("RG_MAX_CONCURRENT_RUNS", "2")))
+
+
+def get_settings() -> Settings:
+    """Re-read env each call so tests can override settings per test."""
+    return Settings()

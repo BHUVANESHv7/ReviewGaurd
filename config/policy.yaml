@@ -1,0 +1,31 @@
+# Conflict-of-interest policy for one journal.
+# Journals disagree on these numbers (3 vs 5 years is the most common split),
+# so they live in config, not code. Override per run via the API or dashboard.
+
+journal: "Journal of Applied Machine Learning (demo)"
+
+# R1: co-authored a paper with any manuscript author within N years -> CONFLICT
+coauthor_window_years: 3
+
+# R3: shared an institution with an author within N years (not currently) -> FLAG
+institution_window_years: 3
+
+# R4: candidate and an author share >= N co-authors inside the R1 window -> FLAG
+second_degree_enabled: true
+second_degree_min_shared: 2
+
+# R7: author-suggested reviewers using these domains get checked -> FLAG
+free_mail_domains: [gmail.com, yahoo.com, outlook.com, hotmail.com, 163.com, qq.com, proton.me]
+
+# R8: reviewers with this many active reviews are shown but not ranked
+max_active_reviews: 3
+
+# Search and ranking
+candidate_pool: 25          # candidates pulled from expertise search
+widen_step: 15              # extra candidates per widening round
+max_widen_rounds: 2         # loop guard for "too few clear candidates"
+min_clear_candidates: 3
+shortlist_size: 5
+vetting_concurrency: 5      # parallel Conflict Checker workers
+weight_expertise: 0.7
+weight_availability: 0.3

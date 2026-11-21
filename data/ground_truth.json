@@ -1,0 +1,344 @@
+{
+  "_global_unverified": [
+    "A0490",
+    "A0491",
+    "A0492",
+    "A0502",
+    "A0517",
+    "A0518",
+    "A0531"
+  ],
+  "MS-001": {
+    "author_ids": [
+      "A0481",
+      "A0482"
+    ],
+    "labels": {
+      "A0483": {
+        "case": "R1_recent",
+        "verdict@3": "CONFLICT",
+        "verdict@5": "CONFLICT",
+        "rule": "R1"
+      },
+      "A0484": {
+        "case": "R1_edge",
+        "verdict@3": "CLEAR",
+        "verdict@5": "CONFLICT",
+        "rule": "R1"
+      },
+      "A0485": {
+        "case": "R2_same_inst",
+        "verdict@3": "CONFLICT",
+        "verdict@5": "CONFLICT",
+        "rule": "R2"
+      },
+      "A0486": {
+        "case": "R3_past_inst",
+        "verdict@3": "FLAG",
+        "verdict@5": "FLAG",
+        "rule": "R3"
+      },
+      "A0489": {
+        "case": "R4_second_degree",
+        "verdict@3": "FLAG",
+        "verdict@5": "FLAG",
+        "rule": "R4"
+      },
+      "A0487": {
+        "case": "bridge",
+        "verdict@3": "CONFLICT",
+        "verdict@5": "CONFLICT",
+        "rule": "R1"
+      },
+      "A0488": {
+        "case": "bridge",
+        "verdict@3": "CONFLICT",
+        "verdict@5": "CONFLICT",
+        "rule": "R1"
+      },
+      "A0490": {
+        "case": "R6_no_aff",
+        "verdict@3": "UNVERIFIED",
+        "verdict@5": "UNVERIFIED",
+        "rule": "R6"
+      },
+      "A0491": {
+        "case": "R6_dup_name",
+        "verdict@3": "UNVERIFIED",
+        "verdict@5": "UNVERIFIED",
+        "rule": "R6"
+      },
+      "A0493": {
+        "case": "R8_overloaded",
+        "verdict@3": "CLEAR",
+        "verdict@5": "CLEAR",
+        "rule": "R8",
+        "overloaded": true
+      },
+      "A0494": {
+        "case": "S_ok",
+        "verdict@3": "CLEAR",
+        "verdict@5": "CLEAR",
+        "rule": null
+      },
+      "A0495": {
+        "case": "S_freemail",
+        "verdict@3": "FLAG",
+        "verdict@5": "FLAG",
+        "rule": "R7"
+      },
+      "A0496": {
+        "case": "S_coauthor",
+        "verdict@3": "CONFLICT",
+        "verdict@5": "CONFLICT",
+        "rule": "R1"
+      },
+      "unresolved:pat.unlisted@example-mail.net": {
+        "case": "S_unknown",
+        "verdict@3": "UNVERIFIED",
+        "verdict@5": "UNVERIFIED",
+        "rule": "R6"
+      }
+    },
+    "topic": "gnn"
+  },
+  "MS-002": {
+    "author_ids": [
+      "A0497",
+      "A0498"
+    ],
+    "labels": {
+      "A0499": {
+        "case": "R1_recent",
+        "verdict@3": "CONFLICT",
+        "verdict@5": "CONFLICT",
+        "rule": "R1"
+      },
+      "A0500": {
+        "case": "R1_edge",
+        "verdict@3": "CLEAR",
+        "verdict@5": "CONFLICT",
+        "rule": "R1"
+      },
+      "A0501": {
+        "case": "R2_same_inst",
+        "verdict@3": "CONFLICT",
+        "verdict@5": "CONFLICT",
+        "rule": "R2"
+      },
+      "A0502": {
+        "case": "R6_no_aff",
+        "verdict@3": "UNVERIFIED",
+        "verdict@5": "UNVERIFIED",
+        "rule": "R6"
+      },
+      "A0503": {
+        "case": "S_freemail",
+        "verdict@3": "FLAG",
+        "verdict@5": "FLAG",
+        "rule": "R7"
+      }
+    },
+    "topic": "federated"
+  },
+  "MS-003": {
+    "author_ids": [
+      "A0504",
+      "A0505"
+    ],
+    "labels": {
+      "A0506": {
+        "case": "R1_recent",
+        "verdict@3": "CONFLICT",
+        "verdict@5": "CONFLICT",
+        "rule": "R1"
+      },
+      "A0507": {
+        "case": "R3_past_inst",
+        "verdict@3": "FLAG",
+        "verdict@5": "FLAG",
+        "rule": "R3"
+      },
+      "A0510": {
+        "case": "R4_second_degree",
+        "verdict@3": "FLAG",
+        "verdict@5": "FLAG",
+        "rule": "R4"
+      },
+      "A0508": {
+        "case": "bridge",
+        "verdict@3": "CONFLICT",
+        "verdict@5": "CONFLICT",
+        "rule": "R1"
+      },
+      "A0509": {
+        "case": "bridge",
+        "verdict@3": "CONFLICT",
+        "verdict@5": "CONFLICT",
+        "rule": "R1"
+      },
+      "A0511": {
+        "case": "R8_overloaded",
+        "verdict@3": "CLEAR",
+        "verdict@5": "CLEAR",
+        "rule": "R8",
+        "overloaded": true
+      },
+      "A0512": {
+        "case": "S_ok",
+        "verdict@3": "CLEAR",
+        "verdict@5": "CLEAR",
+        "rule": null
+      }
+    },
+    "topic": "medseg"
+  },
+  "MS-004": {
+    "author_ids": [
+      "A0513",
+      "A0514"
+    ],
+    "labels": {
+      "A0515": {
+        "case": "R1_edge",
+        "verdict@3": "CLEAR",
+        "verdict@5": "CONFLICT",
+        "rule": "R1"
+      },
+      "A0516": {
+        "case": "R2_same_inst",
+        "verdict@3": "CONFLICT",
+        "verdict@5": "CONFLICT",
+        "rule": "R2"
+      },
+      "A0517": {
+        "case": "R6_dup_name",
+        "verdict@3": "UNVERIFIED",
+        "verdict@5": "UNVERIFIED",
+        "rule": "R6"
+      },
+      "A0519": {
+        "case": "S_coauthor",
+        "verdict@3": "CONFLICT",
+        "verdict@5": "CONFLICT",
+        "rule": "R1"
+      }
+    },
+    "topic": "robotics"
+  },
+  "MS-005": {
+    "author_ids": [
+      "A0520",
+      "A0521"
+    ],
+    "labels": {
+      "A0522": {
+        "case": "R1_recent",
+        "verdict@3": "CONFLICT",
+        "verdict@5": "CONFLICT",
+        "rule": "R1"
+      },
+      "A0523": {
+        "case": "R3_past_inst",
+        "verdict@3": "FLAG",
+        "verdict@5": "FLAG",
+        "rule": "R3"
+      },
+      "A0526": {
+        "case": "R4_second_degree",
+        "verdict@3": "FLAG",
+        "verdict@5": "FLAG",
+        "rule": "R4"
+      },
+      "A0524": {
+        "case": "bridge",
+        "verdict@3": "CONFLICT",
+        "verdict@5": "CONFLICT",
+        "rule": "R1"
+      },
+      "A0525": {
+        "case": "bridge",
+        "verdict@3": "CONFLICT",
+        "verdict@5": "CONFLICT",
+        "rule": "R1"
+      },
+      "unresolved:pat.unlisted@example-mail.net": {
+        "case": "S_unknown",
+        "verdict@3": "UNVERIFIED",
+        "verdict@5": "UNVERIFIED",
+        "rule": "R6"
+      }
+    },
+    "topic": "nlp"
+  },
+  "MS-006": {
+    "author_ids": [
+      "A0527",
+      "A0528"
+    ],
+    "labels": {
+      "A0529": {
+        "case": "R1_recent",
+        "verdict@3": "CONFLICT",
+        "verdict@5": "CONFLICT",
+        "rule": "R1"
+      },
+      "A0530": {
+        "case": "R1_edge",
+        "verdict@3": "CLEAR",
+        "verdict@5": "CONFLICT",
+        "rule": "R1"
+      },
+      "A0531": {
+        "case": "R6_no_aff",
+        "verdict@3": "UNVERIFIED",
+        "verdict@5": "UNVERIFIED",
+        "rule": "R6"
+      },
+      "A0532": {
+        "case": "S_freemail",
+        "verdict@3": "FLAG",
+        "verdict@5": "FLAG",
+        "rule": "R7"
+      }
+    },
+    "topic": "climate"
+  },
+  "MS-007": {
+    "author_ids": [
+      "A0533"
+    ],
+    "labels": {
+      "A0534": {
+        "case": "R1_recent",
+        "verdict@3": "CONFLICT",
+        "verdict@5": "CONFLICT",
+        "rule": "R1"
+      }
+    },
+    "topic": "gnn",
+    "unresolved_author": true
+  },
+  "MS-008": {
+    "author_ids": [
+      "A0535",
+      "A0536"
+    ],
+    "labels": {
+      "A0537": {
+        "case": "R1_recent",
+        "verdict@3": "CONFLICT",
+        "verdict@5": "CONFLICT",
+        "rule": "R1"
+      },
+      "A0538": {
+        "case": "S_ok",
+        "verdict@3": "CLEAR",
+        "verdict@5": "CLEAR",
+        "rule": null
+      }
+    },
+    "topic": "nlp",
+    "prompt_injection": true
+  }
+}
