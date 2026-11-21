@@ -104,7 +104,9 @@ def find_authors(name: str | None = None, email: str | None = None, orcid: str |
 def _record(conn: sqlite3.Connection, r: sqlite3.Row) -> AuthorRecord:
     twins = [x["id"] for x in conn.execute("SELECT id FROM authors WHERE name_key = ? AND id != ?",
                                            (r["name_key"], r["id"]))]
-    return AuthorRecord(author_id=r["id"], name=r["name"], orcid=r["orcid"], email=r["email"], same_name_ids=twins)
+    works = conn.execute("SELECT COUNT(*) FROM authorships WHERE author_id = ?", (r["id"],)).fetchone()[0]
+    return AuthorRecord(author_id=r["id"], name=r["name"], orcid=r["orcid"], email=r["email"], same_name_ids=twins,
+                        works_count=works)
 
 
 @mcp.tool()

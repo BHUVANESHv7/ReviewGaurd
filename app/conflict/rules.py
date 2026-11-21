@@ -14,8 +14,8 @@ from dataclasses import dataclass, field
 LOOKUP_FAILED = "Some checks could not run because a data lookup failed"
 
 from app.schemas import (
-    Affiliation, AuthorRecord, CoauthorLink, ConflictReport, Evidence, Policy, ReviewerLoad, RuleHit, Verdict,
-    stricter,
+    Affiliation, AuthorRecord, CandidateProfile, CoauthorLink, ConflictReport, Evidence, MatchedWork, Policy,
+    ProfileAffiliation, ReviewerLoad, RuleCheck, RuleHit, Verdict, stricter,
 )
 
 
@@ -52,6 +52,7 @@ class CandidateData:
     suggested_email: str | None = None
     fetch_errors: dict[str, str] = field(default_factory=dict)
     expertise: float = 0.0
+    matched_works: list[MatchedWork] = field(default_factory=list)
 
 
 def _current(affs: list[Affiliation]) -> list[Affiliation]:
@@ -181,6 +182,71 @@ def r7_suggested_email(c: CandidateData, p: Policy) -> list[RuleHit]:
                                                          f"{', '.join(sorted(profile_domains)) or 'none'}")])]
 
 
+RULE_TITLES = {
+    "R1": "Recent co-authorship", "R2": "Same current institution", "R3": "Shared institution within window",
+    "R4": "Shared recent co-authors", "R5": "Is a manuscript author", "R6": "Data complete and unambiguous",
+    "R7": "Suggested-reviewer email", "R8": "Review load",
+}
+
+
+def build_checks(c: CandidateData, ms: ManuscriptContext, p: Policy, hits: list[RuleHit],
+                 overloaded: bool) -> list[RuleCheck]:
+    """One row per rule R1-R8: hit (fired), pass (ran, nothing found) or skipped (could not or need not run)."""
+    by_rule: dict[str, list[RuleHit]] = {}
+    for h in hits:
+        by_rule.setdefault(h.rule_id, []).append(h)
+    since = ms.submitted_year - p.coauthor_window_years
+    no_record = c.record is None
+    no_affs = not c.affiliations
+    checks: list[RuleCheck] = []
+
+    def add(rule: str, skip_reason: str | None, pass_text: str) -> None:
+        if rule in by_rule:
+            checks.append(RuleCheck(rule_id=rule, status="hit", summary="; ".join(h.message for h in by_rule[rule])))
+        elif skip_reason:
+            checks.append(RuleCheck(rule_id=rule, status="skipped", summary=skip_reason))
+        else:
+            checks.append(RuleCheck(rule_id=rule, status="pass", summary=pass_text))
+
+    not_found = "Skipped: person not found in the author database"
+    add("R1", not_found if no_record else ("Skipped: co-author lookup failed" if c.coauthor_links is None else None),
+        f"No co-authored papers with a manuscript author since {since}")
+    aff_skip = not_found if no_record else (
+        "Skipped: affiliation lookup failed" if c.affiliations is None else
+        "Skipped: no affiliation on record" if no_affs else None)
+    add("R2", aff_skip, "No current institution shared with a manuscript author")
+    r3_skip = aff_skip or ("Skipped: disabled by policy (window is 0 years)" if p.institution_window_years == 0 else None)
+    add("R3", r3_skip, f"No institution shared with a manuscript author since "
+                       f"{ms.submitted_year - p.institution_window_years}")
+    r4_skip = not_found if no_record else (
+        "Skipped: disabled by policy" if not p.second_degree_enabled else
+        "Skipped: co-author lookup failed" if c.coauthor_links is None else None)
+    add("R4", r4_skip, f"Shares fewer than {p.second_degree_min_shared} recent co-authors with any manuscript author")
+    add("R5", None, "Not an author of this manuscript")
+    add("R6", None, "Identity resolved and all lookups returned data")
+    r7_skip = ("Skipped: not an author-suggested reviewer" if "suggested" not in c.sources else
+               "Skipped: no email given with the suggestion" if not c.suggested_email else
+               not_found if no_record else None)
+    add("R7", r7_skip, "Suggested email domain matches the reviewer's profile")
+    if c.load is None:
+        checks.append(RuleCheck(rule_id="R8", status="skipped", summary="Skipped: review load unknown"))
+    else:
+        txt = f"{c.load.active_reviews} active review(s); limit {p.max_active_reviews}"
+        checks.append(RuleCheck(rule_id="R8", status="hit" if overloaded else "pass",
+                                summary=("Overloaded: " if overloaded else "") + txt))
+    return checks
+
+
+def build_profile(c: CandidateData) -> CandidateProfile:
+    rec = c.record
+    domain = rec.email.rsplit("@", 1)[-1].lower() if rec and rec.email and "@" in rec.email else None
+    return CandidateProfile(
+        orcid=rec.orcid if rec else None, email_domain=domain,
+        affiliations=[ProfileAffiliation(name=a.name, email_domain=a.email_domain, start_year=a.start_year,
+                                         end_year=a.end_year) for a in (c.affiliations or [])],
+        papers_indexed=rec.works_count if rec else None, matched_works=list(c.matched_works))
+
+
 def evaluate(c: CandidateData, ms: ManuscriptContext, p: Policy) -> ConflictReport:
     hits: list[RuleHit] = []
     hits += r5_is_author(c, ms)
@@ -202,4 +268,5 @@ def evaluate(c: CandidateData, ms: ManuscriptContext, p: Policy) -> ConflictRepo
     overloaded = bool(c.load and c.load.active_reviews >= p.max_active_reviews)  # R8
     return ConflictReport(candidate_id=c.candidate_id, candidate_name=c.name, verdict=verdict, hits=hits,
                           overloaded=overloaded, active_reviews=c.load.active_reviews if c.load else None,
-                          sources=c.sources, expertise=c.expertise)
+                          sources=c.sources, expertise=c.expertise,
+                          checks=build_checks(c, ms, p, hits, overloaded), profile=build_profile(c))

@@ -56,7 +56,8 @@ async def resolve_manuscript_authors(ctx: RunContext, manuscript: dict) -> tuple
 
 async def _gather_candidate(ctx: RunContext, c: Candidate, since: int) -> CandidateData:
     data = CandidateData(candidate_id=c.author_id, name=c.name, record=None, coauthor_links=None, affiliations=None,
-                         load=None, sources=list(c.sources), suggested_email=c.suggested_email, expertise=c.expertise)
+                         load=None, sources=list(c.sources), suggested_email=c.suggested_email, expertise=c.expertise,
+                         matched_works=list(c.matched_works))
     if c.author_id.startswith("unresolved:"):
         return data
     tb = ctx.toolbox

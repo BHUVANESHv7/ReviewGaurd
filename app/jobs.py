@@ -122,15 +122,17 @@ class JobManager:
                 problems.append(f"{rid}: unresolved person cannot be invited")
         if problems:
             raise RunError("; ".join(problems), 422)
+        req = req.model_copy(update={"justifications": {k: v.strip() for k, v in req.justifications.items()
+                                                        if k in req.override_ids}})
         state["approval"] = req.model_dump()
         resume_at = next_node or "send_invitations"
         self.store.execute("INSERT INTO checkpoints(run_id, step, next_node, state, created_at) VALUES (?,?,?,?,?)",
                            (run_id, state.get("_step", 0), resume_at, json.dumps(state, default=str), time.time()))
-        self.store.execute("UPDATE runs SET status='pending', next_node=?, updated_at=? WHERE id=?",
-                           (resume_at, time.time(), run_id))
+        self.store.execute("UPDATE runs SET status='pending', next_node=?, state=?, updated_at=? WHERE id=?",
+                           (resume_at, json.dumps(state, default=str), time.time(), run_id))
         self.store.audit(req.editor, "approved", {"run_id": run_id, **req.model_dump()})
         Tracer(self.store, run_id).emit("approved", None, editor=req.editor, reviewer_ids=req.reviewer_ids,
-                                        override_ids=req.override_ids)
+                                        override_ids=req.override_ids, justifications=req.justifications)
 
     def resume(self, run_id: str) -> None:
         row = self.store.one("SELECT status FROM runs WHERE id=?", (run_id,))
@@ -140,6 +142,42 @@ class JobManager:
             raise RunError(f"only failed runs can be resumed (run is {row['status']})", 409)
         self.store.execute("UPDATE runs SET status='pending', updated_at=? WHERE id=?", (time.time(), run_id))
         Tracer(self.store, run_id).emit("status", None, status="pending", resumed=True)
+
+
+# The eight steps the UI shows. `widen` loops back into step 4; `approval` is the human gate.
+STEPS = ["load_manuscript", "extract_topics", "resolve_authors", "find_candidates", "vet_candidates",
+         "rank_candidates", "approval", "send_invitations"]
+_STEP_OF = {**{n: i + 1 for i, n in enumerate(STEPS)}, "widen": 4}
+
+
+def run_progress(store: Store, run_id: str, status: str, next_node: str | None, state: dict) -> dict:
+    """Where the run is, derived from the events table (node_start / node_end / candidate_vetted)."""
+    rows = store.query("SELECT type, agent, data FROM events WHERE run_id=? AND type IN "
+                       "('node_start','node_end','candidate_vetted','candidates_found') ORDER BY id", (run_id,))
+    node_ms: dict[str, float] = {}
+    vetted: set[str] = set()
+    current, found = None, 0
+    for r in rows:
+        if r["type"] == "node_start":
+            current = r["agent"]
+        elif r["type"] == "node_end":
+            d = json.loads(r["data"])
+            node_ms[r["agent"]] = round(node_ms.get(r["agent"], 0) + d.get("duration_ms", 0), 1)
+        elif r["type"] == "candidate_vetted":
+            vetted.add(json.loads(r["data"]).get("candidate"))
+        elif r["type"] == "candidates_found":
+            found = json.loads(r["data"]).get("count", found)
+    if status == "awaiting_approval":
+        current = "approval"
+    elif status in ("completed", "completed_with_errors"):
+        current = "send_invitations"
+    elif status == "failed" and next_node:
+        current = next_node
+    elif current is None:
+        current = next_node or "load_manuscript"
+    total = len(state.get("candidates", {})) or found
+    return {"current_node": current, "step_index": _STEP_OF.get(current, 1), "total_steps": len(STEPS),
+            "vetted": len(vetted), "total_candidates": max(total, len(vetted)), "node_ms": node_ms}
 
 
 def run_view(store: Store, run_id: str) -> dict:
@@ -158,4 +196,8 @@ def run_view(store: Store, run_id: str) -> dict:
                            "matched_works": v["matched_works"][:2]} for k, v in state.get("candidates", {}).items()},
         "approval": state.get("approval"), "invitations": state.get("invitations", []),
         "send_errors": state.get("send_errors", []),
+        "injection_detected": state.get("injection_detected", False),
+        "ranker_provider": state.get("ranker_provider"),
+        "created_at": row["created_at"], "updated_at": row["updated_at"],
+        "progress": run_progress(store, run_id, row["status"], row["next_node"], state),
     }

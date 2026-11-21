@@ -17,14 +17,17 @@ from sse_starlette.sse import EventSourceResponse
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse
-from starlette.routing import Route
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
+
+import yaml
 
 from app.config import ROOT, get_settings
 from app.conflict.policy import load_policy
 from app.db import Store
 from app.jobs import JobManager, RunError, run_view
 from app.observability import run_report, setup_logging
-from app.schemas import ApproveRequest, CreateManuscript, StartRun
+from app.schemas import ApproveRequest, CreateManuscript, Policy, StartRun
 
 TERMINAL = {"completed", "completed_with_errors", "failed", "awaiting_approval"}
 
@@ -82,10 +85,35 @@ async def health(request: Request):
     return JSONResponse({"ok": True, "time": time.time()})
 
 
+def _verdict_counts(state_json: str | None) -> dict[str, int]:
+    counts = {"CLEAR": 0, "FLAG": 0, "UNVERIFIED": 0, "CONFLICT": 0}
+    if not state_json:
+        return counts
+    for r in json.loads(state_json).get("reports", {}).values():
+        counts[r["verdict"]] = counts.get(r["verdict"], 0) + 1
+    return counts
+
+
 @handle
 async def list_manuscripts(request: Request):
-    rows = request.app.state.store.query("SELECT id, title, submitted_year, status FROM manuscripts ORDER BY id")
-    return JSONResponse(rows)
+    """Every manuscript with its author names and its latest run (status, verdict counts)."""
+    store: Store = request.app.state.store
+    rows = store.query("SELECT id, title, submitted_year, status, created_at FROM manuscripts ORDER BY id")
+    authors: dict[str, list[str]] = {}
+    for a in store.query("SELECT manuscript_id, name FROM manuscript_authors ORDER BY manuscript_id, position"):
+        authors.setdefault(a["manuscript_id"], []).append(a["name"])
+    latest = {}
+    for r in store.query("""SELECT r.id, r.manuscript_id, r.status, r.updated_at, r.next_node, r.error, r.state
+                            FROM runs r WHERE r.rowid = (SELECT r2.rowid FROM runs r2
+                              WHERE r2.manuscript_id = r.manuscript_id ORDER BY r2.created_at DESC LIMIT 1)"""):
+        state = json.loads(r["state"]) if r["state"] else {}
+        latest[r["manuscript_id"]] = {
+            "id": r["id"], "status": r["status"], "updated_at": r["updated_at"], "next_node": r["next_node"],
+            "error": r["error"], "verdict_counts": _verdict_counts(r["state"]),
+            "shortlist_size": len(state.get("shortlist", [])), "invitations": len(state.get("invitations", [])),
+            "warnings": len(state.get("warnings", []))}
+    return JSONResponse([{**m, "authors": authors.get(m["id"], []), "latest_run": latest.get(m["id"])}
+                         for m in rows])
 
 
 @handle
@@ -117,6 +145,37 @@ async def get_policy(request: Request):
     return JSONResponse(load_policy(get_settings().policy_path).model_dump())
 
 
+POLICY_HEADER = ("# Conflict-of-interest policy for one journal. Edited from the ReviewGuard dashboard.\n"
+                 "# Field meanings: see app/schemas.py (Policy). Per-run overrides are still allowed.\n\n")
+
+
+@handle
+async def put_policy(request: Request):
+    """Replace the journal policy (validated by the Policy model), write config/policy.yaml, audit the change."""
+    new = await _body(request, Policy)
+    path = get_settings().policy_path
+    old = load_policy(path).model_dump()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(POLICY_HEADER + yaml.safe_dump(new.model_dump(), sort_keys=False, allow_unicode=True),
+                    encoding="utf-8")
+    changes = {k: {"from": old.get(k), "to": v} for k, v in new.model_dump().items() if old.get(k) != v}
+    editor = (request.query_params.get("editor") or "editor")[:80]
+    request.app.state.store.audit(editor, "policy_updated", {"changes": changes})
+    return JSONResponse({"policy": new.model_dump(), "changes": changes})
+
+
+@handle
+async def audit_log(request: Request):
+    try:
+        limit = int(request.query_params.get("limit", "100"))
+    except ValueError:
+        raise RunError("limit must be an integer", 400)
+    limit = max(1, min(limit, 1000))
+    rows = request.app.state.store.query(
+        "SELECT id, ts, actor, action, details FROM audit_log ORDER BY id DESC LIMIT ?", (limit,))
+    return JSONResponse([{**r, "details": json.loads(r["details"])} for r in rows])
+
+
 @handle
 async def start_run(request: Request):
     body = await _body(request, StartRun)
@@ -128,9 +187,40 @@ async def start_run(request: Request):
 
 @handle
 async def list_runs(request: Request):
-    rows = request.app.state.store.query(
-        "SELECT id, manuscript_id, status, created_at, updated_at FROM runs ORDER BY created_at DESC LIMIT 50")
-    return JSONResponse(rows)
+    mid = request.query_params.get("manuscript_id")
+    sql = "SELECT id, manuscript_id, status, created_at, updated_at, next_node, error, policy, state FROM runs"
+    rows = request.app.state.store.query(sql + (" WHERE manuscript_id=?" if mid else "") +
+                                         " ORDER BY created_at DESC LIMIT 50", (mid,) if mid else ())
+    out = []
+    for r in rows:
+        pol = json.loads(r.pop("policy"))
+        counts = _verdict_counts(r.pop("state"))
+        out.append({**r, "verdict_counts": counts, "coauthor_window_years": pol.get("coauthor_window_years")})
+    return JSONResponse(out)
+
+
+@handle
+async def get_candidate(request: Request):
+    """One candidate of one run: search data and conflict report (all eight checks and the profile)."""
+    rid, cid = request.path_params["rid"], request.path_params["cid"]
+    row = request.app.state.store.one("SELECT state FROM runs WHERE id=?", (rid,))
+    if not row:
+        raise RunError(f"run {rid} not found", 404)
+    state = json.loads(row["state"]) if row["state"] else {}
+    cand = state.get("candidates", {}).get(cid)
+    rep = state.get("reports", {}).get(cid)
+    if cand is None and rep is None:
+        raise RunError(f"candidate {cid} not found in run {rid}", 404)
+    ranked = next((s for s in state.get("shortlist", []) if s["author_id"] == cid), None)
+    category = next((k for k, ids in state.get("categories", {}).items() if cid in ids), None)
+    if category is None and ranked:
+        category = "recommended"
+    appr = state.get("approval") or {}
+    return JSONResponse({"run_id": rid, "candidate_id": cid, "candidate": cand, "report": rep, "ranked": ranked,
+                         "category": category, "approved": cid in appr.get("reviewer_ids", []),
+                         "override_justification": (appr.get("justifications") or {}).get(cid),
+                         "invitation": next((i for i in state.get("invitations", []) if i["reviewer_id"] == cid),
+                                            None)})
 
 
 @handle
@@ -142,6 +232,9 @@ async def get_run(request: Request):
 async def approve_run(request: Request):
     rid = request.path_params["rid"]
     body = await _body(request, ApproveRequest)
+    missing = body.justification_errors()
+    if missing:
+        return _err(422, "every override needs a justification", missing)
     jobs: JobManager = request.app.state.jobs
     jobs.approve(rid, body)
     jobs.start(rid)
@@ -207,12 +300,15 @@ routes = [
     Route("/api/manuscripts", list_manuscripts, methods=["GET"]),
     Route("/api/manuscripts", create_manuscript, methods=["POST"]),
     Route("/api/manuscripts/{mid}", get_manuscript),
-    Route("/api/policy", get_policy),
+    Route("/api/policy", get_policy, methods=["GET"]), Route("/api/policy", put_policy, methods=["PUT"]),
+    Route("/api/audit", audit_log),
     Route("/api/runs", list_runs, methods=["GET"]), Route("/api/runs", start_run, methods=["POST"]),
     Route("/api/runs/{rid}", get_run), Route("/api/runs/{rid}/events", events),
     Route("/api/runs/{rid}/approve", approve_run, methods=["POST"]),
     Route("/api/runs/{rid}/resume", resume_run, methods=["POST"]),
     Route("/api/runs/{rid}/report", report), Route("/api/runs/{rid}/trace", trace),
+    Route("/api/runs/{rid}/candidates/{cid:path}", get_candidate),
+    Mount("/static", app=StaticFiles(directory=ROOT / "app" / "static"), name="static"),
 ]
 
 app = Starlette(routes=routes, lifespan=lifespan)

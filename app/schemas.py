@@ -60,6 +60,29 @@ class RuleHit(BaseModel):
     evidence: list[Evidence] = Field(default_factory=list)
 
 
+class RuleCheck(BaseModel):
+    """Outcome of one rule for one candidate, so the UI can show all eight rules, not only the hits."""
+    rule_id: str
+    status: Literal["pass", "hit", "skipped"]
+    summary: str
+
+
+class ProfileAffiliation(BaseModel):
+    name: str
+    email_domain: str | None = None
+    start_year: int
+    end_year: int | None = None
+
+
+class CandidateProfile(BaseModel):
+    """What the Conflict Checker learned about the candidate (no extra lookups)."""
+    orcid: str | None = None
+    email_domain: str | None = None
+    affiliations: list[ProfileAffiliation] = Field(default_factory=list)
+    papers_indexed: int | None = None
+    matched_works: list["MatchedWork"] = Field(default_factory=list)
+
+
 class ConflictReport(BaseModel):
     candidate_id: str
     candidate_name: str
@@ -69,6 +92,8 @@ class ConflictReport(BaseModel):
     active_reviews: int | None = None
     sources: list[str] = Field(default_factory=list)
     expertise: float = 0.0
+    checks: list[RuleCheck] = Field(default_factory=list)
+    profile: CandidateProfile | None = None
 
 
 # ------------------------------------------------------------ agent I/O -----
@@ -146,6 +171,7 @@ class AuthorRecord(BaseModel):
     orcid: str | None = None
     email: str | None = None
     same_name_ids: list[str] = Field(default_factory=list)
+    works_count: int | None = None
 
 
 class FindAuthorsResult(BaseModel):
@@ -197,6 +223,8 @@ class InvitationResult(BaseModel):
 
 
 # --------------------------------------------------------------- API --------
+MIN_JUSTIFICATION = 10  # characters an editor must write to override a FLAG / UNVERIFIED verdict
+
 class ManuscriptAuthorIn(BaseModel):
     name: str = Field(..., min_length=2, max_length=120)
     email: str | None = Field(None, max_length=200)
@@ -231,3 +259,18 @@ class ApproveRequest(BaseModel):
     override_ids: list[str] = Field(default_factory=list)  # FLAG/UNVERIFIED the editor accepts explicitly
     editor: str = Field("editor", min_length=1, max_length=80)
     note: str = Field("", max_length=1000)
+    justifications: dict[str, str] = Field(default_factory=dict)  # override id -> why the editor accepts it
+
+    def justification_errors(self, min_len: int = MIN_JUSTIFICATION) -> list[dict]:
+        """Every override needs a written reason. Enforced by the HTTP API (422)."""
+        errs = []
+        for oid in self.override_ids:
+            text = (self.justifications.get(oid) or "").strip()
+            if len(text) < min_len:
+                errs.append({"loc": ["justifications", oid], "type": "justification_required",
+                             "msg": f"Override of {oid} needs a justification of at least {min_len} characters"})
+        return errs
+
+
+ConflictReport.model_rebuild()
+CandidateProfile.model_rebuild()
