@@ -7,3 +7,7 @@ data/*.db-shm
 data/outbox/
 .pytest_cache/
 .env
+
+# Generated realistic dataset (python -m data.generate_sample --profile realistic)
+data/reviewguard_realistic.db*
+data/ground_truth_realistic.json

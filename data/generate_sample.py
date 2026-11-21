@@ -7,7 +7,8 @@ from the random population, so every non-planted candidate should be CLEAR.
 
 To use real data instead, run data/ingest_openalex.py (needs network + key).
 
-Usage:  python -m data.generate_sample            (writes data/reviewguard.db)
+Usage:  python -m data.generate_sample                        (small profile: writes data/reviewguard.db)
+        python -m data.generate_sample --profile realistic   (see data/realistic.py)
 """
 from __future__ import annotations
 
@@ -459,6 +460,25 @@ def build(db_path: Path) -> dict:
     return stats
 
 
+def main(argv: list[str] | None = None) -> None:
+    import argparse
+    ap = argparse.ArgumentParser(description="Generate a sample database with ground truth.")
+    ap.add_argument("--profile", choices=["small", "realistic"], default="small",
+                    help="small: 8 manuscripts, planted cases (default, used by the tests); "
+                         "realistic: latent world, noisy data, ~60 manuscripts, oracle ground truth")
+    ap.add_argument("--seed", type=int, default=SEED, help="realistic only (small always uses seed 42)")
+    ap.add_argument("--authors", type=int, default=5000, help="realistic only: number of true people")
+    args = ap.parse_args(argv)
+    if args.profile == "small":
+        if args.seed != SEED:
+            ap.error("--seed applies to the realistic profile only")
+        print(json.dumps(build(get_settings().db_path), indent=2))
+        return
+    from data import realistic
+    gt = realistic.build(seed=args.seed, authors=args.authors)
+    print(json.dumps({**gt["stats"], "noise": gt["noise_counts"], "db": str(realistic.DB_PATH),
+                      "ground_truth": str(realistic.GT_PATH)}, indent=2))
+
+
 if __name__ == "__main__":
-    s = build(get_settings().db_path)
-    print(json.dumps(s, indent=2))
+    main()
