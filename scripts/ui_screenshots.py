@@ -2,6 +2,7 @@
 
     python -m scripts.ui_screenshots                 # both viewports -> design/screenshots/
     python -m scripts.ui_screenshots --only desktop
+    python -m scripts.ui_screenshots --out /tmp/shots  # verify without touching the committed screenshots
 
 Each viewport gets its own fresh sample database and server, plus a second server started with
 RG_CRASH_BEFORE=rank_candidates for the failed-run / Resume flow. Any console error, page error or
@@ -91,7 +92,7 @@ class Shooter:
             tag.evaluate("el => el.remove()")
         else:
             self.page.screenshot(path=str(path))
-        print("  saved", path.relative_to(ROOT))
+        print("  saved", path.relative_to(ROOT) if path.is_relative_to(ROOT) else path)
 
 
 def wait_status(base: str, rid: str, statuses: tuple[str, ...], timeout: float = 90) -> dict:
@@ -241,7 +242,11 @@ def failed_flow(s: Shooter, base: str) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", choices=list(VIEWPORTS))
+    ap.add_argument("--out", type=Path, help="write screenshots here instead of design/screenshots/ (e.g. to verify)")
     args = ap.parse_args()
+    global OUT
+    if args.out:
+        OUT = args.out.resolve()
     OUT.mkdir(parents=True, exist_ok=True)
     problems: list[str] = []
     with tempfile.TemporaryDirectory() as td:

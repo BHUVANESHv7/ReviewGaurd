@@ -8,20 +8,21 @@ def test_dotenv_sets_values_but_never_overrides_real_env(tmp_path, monkeypatch):
         "# comment",
         "RG_TEST_PLAIN=plain",
         'RG_TEST_QUOTED="has # hash"',
+        "RG_TEST_SQUOTED='single' # note",
         "export RG_TEST_EXPORT=yes",
         "RG_TEST_INLINE=value # trailing comment",
         "RG_TEST_EMPTY=",
         "RG_TEST_EXISTING=from-file",
         "not a pair",
     ]), encoding="utf-8")
-    for k in ("RG_TEST_PLAIN", "RG_TEST_QUOTED", "RG_TEST_EXPORT", "RG_TEST_INLINE", "RG_TEST_EMPTY"):
+    for k in ("RG_TEST_SQUOTED", "RG_TEST_PLAIN", "RG_TEST_QUOTED", "RG_TEST_EXPORT", "RG_TEST_INLINE", "RG_TEST_EMPTY"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("RG_TEST_EXISTING", "from-env")
     applied = load_dotenv(f)
     for k in applied:
         monkeypatch.setenv(k, applied[k])  # registered so monkeypatch cleans them up
     assert applied == {"RG_TEST_PLAIN": "plain", "RG_TEST_QUOTED": "has # hash", "RG_TEST_EXPORT": "yes",
-                       "RG_TEST_INLINE": "value"}
+                       "RG_TEST_INLINE": "value", "RG_TEST_SQUOTED": "single"}
     import os
     assert os.environ["RG_TEST_EXISTING"] == "from-env" and "RG_TEST_EMPTY" not in os.environ
 

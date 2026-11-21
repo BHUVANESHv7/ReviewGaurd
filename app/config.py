@@ -29,8 +29,9 @@ def load_dotenv(path: Path | str | None = None) -> dict[str, str]:
         key, value = line.split("=", 1)
         key = key.removeprefix("export ").strip()
         value = value.strip()
-        if value[:1] in ("'", '"') and value[-1:] == value[:1] and len(value) >= 2:
-            value = value[1:-1]
+        q = value[:1]
+        if q in ("'", '"') and q in value[1:]:
+            value = value[1:value.index(q, 1)]  # quoted: keep everything inside, drop anything after
         elif " #" in value:
             value = value.split(" #", 1)[0].rstrip()  # inline comment after an unquoted value
         if not key or not value or key in os.environ:

@@ -223,8 +223,8 @@ def main() -> None:
     results["eval_seconds"] = round(time.time() - t0, 1)
     out = ROOT / "reports"
     out.mkdir(exist_ok=True)
-    (out / "evaluation.json").write_text(json.dumps(results, indent=2, default=str))
-    (out / "evaluation.md").write_text(to_markdown(results))
+    (out / "evaluation.json").write_text(json.dumps(results, indent=2, default=str), encoding="utf-8", newline="\n")
+    (out / "evaluation.md").write_text(to_markdown(results), encoding="utf-8", newline="\n")
     print(to_markdown(results))
 
 

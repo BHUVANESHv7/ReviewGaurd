@@ -38,6 +38,7 @@ async def lifespan(app: Starlette):
     settings = get_settings()
     app.state.store = Store(settings.db_path)
     app.state.jobs = JobManager(app.state.store, settings)
+    app.state.jobs.recover_interrupted()
     yield
     for t in app.state.jobs.tasks.values():
         t.cancel()
@@ -157,7 +158,7 @@ async def put_policy(request: Request):
     old = load_policy(path).model_dump()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(POLICY_HEADER + yaml.safe_dump(new.model_dump(), sort_keys=False, allow_unicode=True),
-                    encoding="utf-8")
+                    encoding="utf-8", newline="\n")
     changes = {k: {"from": old.get(k), "to": v} for k, v in new.model_dump().items() if old.get(k) != v}
     editor = (request.query_params.get("editor") or "editor")[:80]
     request.app.state.store.audit(editor, "policy_updated", {"changes": changes})
@@ -272,7 +273,10 @@ async def events(request: Request):
     rid = request.path_params["rid"]
     store: Store = request.app.state.store
     run_view(store, rid)
-    after = int(request.query_params.get("after", "0"))
+    try:
+        after = int(request.query_params.get("after", "0"))
+    except ValueError:
+        raise RunError("after must be an integer event id", 400)
 
     async def gen():
         last, idle = after, 0

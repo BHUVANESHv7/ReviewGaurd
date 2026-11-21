@@ -96,6 +96,19 @@ class JobManager:
                 log.error("run failed", extra={"extra_fields": {"run_id": run_id, "error": msg}})
                 return state
 
+    def recover_interrupted(self) -> list[str]:
+        """On startup: runs left `running`/`pending` by a stopped server have no task behind them any more.
+        Mark them failed so the editor can Resume them from their last checkpoint."""
+        rows = self.store.query("SELECT id FROM runs WHERE status IN ('running', 'pending')")
+        msg = "interrupted: the server stopped before this run finished"
+        for r in rows:
+            self.store.execute("UPDATE runs SET status='failed', error=?, updated_at=? WHERE id=?",
+                               (msg, time.time(), r["id"]))
+            Tracer(self.store, r["id"]).emit("status", None, status="failed", error=msg, resumable=True)
+        if rows:
+            log.warning("recovered interrupted runs", extra={"extra_fields": {"run_ids": [r["id"] for r in rows]}})
+        return [r["id"] for r in rows]
+
     def _status(self, run_id: str, status: str) -> None:
         self.store.execute("UPDATE runs SET status=?, error=NULL, updated_at=? WHERE id=?",
                            (status, time.time(), run_id))

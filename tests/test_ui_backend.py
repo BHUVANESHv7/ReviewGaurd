@@ -9,7 +9,9 @@ import requests
 import yaml
 
 from app.conflict.rules import CandidateData, evaluate
-from app.jobs import STEPS, RunError, run_view
+from app.config import get_settings
+from app.db import Store
+from app.jobs import STEPS, JobManager, RunError, run_view
 from app.schemas import ApproveRequest, AuthorRecord, MatchedWork, Policy
 from tests.conftest import ROOT
 from tests.test_api import server, wait  # noqa: F401  (fixture reuse)
@@ -240,3 +242,21 @@ def test_http_static_and_progress(http):
             break
         time.sleep(0.3)
     assert v["progress"]["step_index"] == 7 and v["progress"]["node_ms"]["vet_candidates"] > 0
+    assert requests.get(f"{http}/api/runs/{rid}/events?after=abc").status_code == 400
+
+
+# ------------------------------------------------------------ restart safety --
+def test_runs_interrupted_by_a_restart_become_resumable(env):
+    store = Store(get_settings().db_path)
+    jm = JobManager(store)
+    pending = jm.create_run("MS-001", {})          # queued, never started
+    running = jm.create_run("MS-002", {})
+    store.execute("UPDATE runs SET status='running' WHERE id=?", (running,))  # task died with the server
+    assert sorted(JobManager(store).recover_interrupted()) == sorted([pending, running])
+    for rid in (pending, running):
+        v = run_view(store, rid)
+        assert v["status"] == "failed" and "interrupted" in v["error"]
+    jm.resume(pending)
+    asyncio.run(jm.execute(pending))
+    assert run_view(store, pending)["status"] == "awaiting_approval"
+    assert JobManager(store).recover_interrupted() == []

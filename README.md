@@ -112,7 +112,8 @@ directly keep working. Justifications are stored in the run's approval state and
 queue → MS-001 → 3-year run → live pipeline → review → dossier → override a FLAG with a justification → approve →
 invitations → report → audit → policy, then MS-001 with a 5-year window, MS-007 (unresolved author: empty
 shortlist with an explanation), MS-008 (injection banner), and a run started with `RG_CRASH_BEFORE=rank_candidates`
-that is then resumed. It fails on any console error, page error or horizontal overflow.
+that is then resumed. It fails on any console error, page error or horizontal overflow. Add `--out <dir>` to check
+the UI without overwriting the committed screenshots.
 
 | | |
 |---|---|
@@ -203,6 +204,7 @@ UNVERIFIED need an explicit, audited editor override.
 | Candidate lookup fails | Candidate becomes UNVERIFIED, never CLEAR | `test_workflow.py::test_lookup_failures_become_unverified_not_clear` |
 | Manuscript author lookup fails | Run stops safely and can be resumed | `test_workflow.py::test_manuscript_author_lookup_failure_stops_run_safely` |
 | Crash mid-run | Resumes from the checkpoint without redoing work | `test_workflow.py::test_crash_and_resume_from_checkpoint` |
+| Server stopped mid-run | On startup, runs left `running`/`pending` are marked failed and can be resumed | `test_ui_backend.py::test_runs_interrupted_by_a_restart_become_resumable` |
 | Loop | Widening capped | `test_workflow.py::test_widen_loop_is_bounded` |
 | Double approval or retry | One invitation only | `test_mcp.py::test_send_invitation_is_idempotent`, `test_workflow.py::test_second_run_same_manuscript_does_not_duplicate_invites` |
 | LLM timeout, 429, malformed JSON, auth error | Retry, repair, fallback, breaker | `test_llm.py` |
