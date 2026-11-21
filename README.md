@@ -267,6 +267,45 @@ UNVERIFIED need an explicit, audited editor override.
 Fault injection without code changes: `RG_FAULTS="get_coauthors=error:0.3,get_affiliations=slow:2"`
 (see `mcp_servers/faults.py`).
 
+## Datasets
+
+| | `small` (default) | `realistic` |
+|---|---|---|
+| Command | `python -m data.generate_sample` | `python -m data.generate_sample --profile realistic [--seed 42] [--authors 5000]` |
+| Output | `data/reviewguard.db`, `data/ground_truth.json` (committed) | `data/reviewguard_realistic.db`, `data/ground_truth_realistic.json` (generated, git-ignored; ~5 s) |
+| People | 538 authors, manuscript authors isolated from everyone else | 5,000 true people, 5,136 records, 333 institutions, 25k papers, 10 consortium papers |
+| Ground truth | 37 planted cases, labelled by construction | an independent oracle (`data/oracle.py`) on the true world |
+| Text | templated titles, one topic per person | 12 fields (ML, genomics, materials, quantum chemistry, epidemiology, economics of AI, HCI...), 40+ terms each, 20 title templates, synonyms, interdisciplinary people |
+| Noise | none | name variants, split profiles, common-name collisions, missing affiliations and end years, stale emails, off-by-one years, missing ORCIDs; every item logged |
+| Used by | all tests, `scripts.evaluate` | `scripts.evaluate --dataset realistic`, `tests/test_realistic.py` |
+
+The small set proves the rules and plumbing do what they specify; its 100% is circular by design. The realistic
+set measures them honestly. `data/realistic.py` keeps a latent true world (mixed expertise vectors, careers with
+gaps and dual affiliations, advisors, research groups, long-term collaborators with preferential attachment,
+consortium papers) and writes only a noisy view to the database. Its 60 manuscripts are written by people inside
+the population, so conflicts arise organically; authors are given by name only, ORCID or email; suggested
+reviewers include legitimate ones, free-mail and look-alike domains, the authors' own co-authors and people who
+do not exist; five abstracts carry prompt-injection variants.
+
+`data/oracle.py` does not import the app. It re-implements the written policy (R1-R5, R7 at 3 and 5 years) on
+the **true** world, labels links that exist only through large-collaboration papers, and lists possible reasons
+the system might not see each relationship. Retrieval relevance comes from the latent model (cosine of topic
+mixes), not from title strings.
+
+Results (`reports/evaluation_realistic.md`, 1,760 vetted candidates per policy):
+
+| Policy | Exact | Unsafe miss (true conflict/flag shown CLEAR) | Safe but imprecise | Cautious (clear shown UNVERIFIED) | False alarm | Shortlist problematic (baseline) |
+|---|---|---|---|---|---|---|
+| 3 years | 78.9% | **8** (0.4%; 1.9% of true conflicts/flags) | 1.9% | 18.5% | 3 (0.2%) | 0/270 (74/300) |
+| 5 years | 81.0% | **11** (0.6%; 1.8%) | 2.6% | 15.4% | 2 (0.1%) | 3/268 (96/300) |
+
+Every unsafe miss has a recorded noise cause, almost always a **split profile** (the candidate, an author or a
+shared co-author appears as two records, and the rules check record by record). Most of the caution comes from 6
+manuscripts with an author the system could not identify, where it refuses to clear anyone. Retrieval nDCG@10 is
+0.83 (BM25, hybrid) and 0.79 (TF-IDF). The report lists the misses with examples, false alarms, consortium-only
+links, widening, injection detection (4 of 5) and runtime (about 13 s per manuscript; index build 7 s; search
+0.12 s per query). The rules were not tuned to this data; improvements are a separate decision.
+
 ## Evaluation (`reports/evaluation.md`)
 
 On the synthetic dataset (8 manuscripts, 538 authors, 1,789 papers, 37 planted cases):
@@ -324,15 +363,18 @@ show that real-world author data is clean.
 ## Project layout
 
 ```
-app/            api.py, jobs.py, config.py, db.py, schemas.py, llm.py, mcp_client.py, observability.py
+app/            api.py, jobs.py, reconciliation.py, config.py, db.py, schemas.py, text.py, llm.py, mcp_client.py,
+                observability.py
   agents/       topic_extractor, candidate_finder, conflict_checker, invitation_ranker
-  conflict/     rules.py (R1-R8), policy.py
+  conflict/     rules.py (R1-R8), reconcile.py, coverage.py, policy.py
   graph/        engine.py (runtime), workflow.py (nodes and edges)
   static/       index.html, css/app.css, js/ (app.js router, api.js, util.js, views/)
 mcp_servers/    authors_mcp/ (server + expertise index), editorial_mcp/, faults.py
-data/           generate_sample.py, ingest_openalex.py, ground_truth.json
+data/           generate_sample.py (--profile small|realistic), realistic.py, realistic_vocab.py, oracle.py,
+                ingest_openalex.py, ground_truth.json
 config/         policy.yaml
 scripts/        run_demo.py, evaluate.py, ui_screenshots.py
-tests/          test_rules, test_llm, test_mcp, test_workflow, test_api, test_ui_backend
-reports/        evaluation.md / .json
+tests/          test_rules, test_llm, test_mcp, test_workflow, test_api, test_ui_backend, test_reconcile,
+                test_responses, test_reconciliation_service, test_coverage, test_config, test_realistic
+reports/        evaluation.md / .json, evaluation_realistic.md / .json (+ _notes.md, the hand-written reading)
 ```
