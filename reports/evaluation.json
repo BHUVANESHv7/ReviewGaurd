@@ -85,25 +85,25 @@
   },
   "parallel": {
     "concurrency_1": {
-      "vet_seconds": 4.18,
+      "vet_seconds": 5.19,
       "candidates": 26
     },
     "concurrency_5": {
-      "vet_seconds": 0.84,
+      "vet_seconds": 1.11,
       "candidates": 26
     },
     "concurrency_10": {
-      "vet_seconds": 0.48,
+      "vet_seconds": 0.7,
       "candidates": 26
     }
   },
   "faults": {
     "status": "awaiting_approval",
     "tool_calls": 113,
-    "retries": 28,
-    "calls_failed_after_retries": 1,
-    "verdicts_differing_from_truth": 1,
+    "retries": 29,
+    "calls_failed_after_retries": 0,
+    "verdicts_differing_from_truth": 0,
     "of_which_unsafe_clear": 0
   },
-  "eval_seconds": 76.2
+  "eval_seconds": 122.3
 }

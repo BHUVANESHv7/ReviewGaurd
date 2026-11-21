@@ -41,13 +41,13 @@ Graded relevance: 2 = two or more papers on the manuscript's exact method and ta
 
 | Concurrency | Vetting time (s) | Candidates |
 |---|---|---|
-| 1 | 4.18 | 26 |
-| 5 | 0.84 | 26 |
-| 10 | 0.48 | 26 |
+| 1 | 5.19 | 26 |
+| 5 | 1.11 | 26 |
+| 10 | 0.7 | 26 |
 
 ## 5. Fault tolerance (30% transient errors on two tools)
 
-Run status: **awaiting_approval**. 113 tool calls, 28 retries, 1 calls still failed after retries. 1 verdicts differ from ground truth, 0 of them unsafe (wrongly CLEAR).
+Run status: **awaiting_approval**. 113 tool calls, 29 retries, 0 calls still failed after retries. 0 verdicts differ from ground truth, 0 of them unsafe (wrongly CLEAR).
 
 ## Limitations
 
