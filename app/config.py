@@ -1,4 +1,8 @@
-"""Central settings, read from environment variables with safe defaults."""
+"""Central settings, read from environment variables with safe defaults.
+
+Values can also live in a `.env` file at the project root (see `.env.example`). The file is loaded once,
+on import, and never overrides a variable that is already set in the real environment.
+"""
 from __future__ import annotations
 
 import os
@@ -6,6 +10,37 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def load_dotenv(path: Path | str | None = None) -> dict[str, str]:
+    """Minimal .env reader (KEY=VALUE lines, # comments, optional quotes, optional `export `).
+
+    Existing environment variables win; empty values are skipped so defaults still apply.
+    Returns the variables it set.
+    """
+    p = Path(path) if path else Path(os.environ.get("RG_ENV_FILE", ROOT / ".env"))
+    if not p.is_file():
+        return {}
+    applied: dict[str, str] = {}
+    for raw in p.read_text(encoding="utf-8-sig").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.removeprefix("export ").strip()
+        value = value.strip()
+        if value[:1] in ("'", '"') and value[-1:] == value[:1] and len(value) >= 2:
+            value = value[1:-1]
+        elif " #" in value:
+            value = value.split(" #", 1)[0].rstrip()  # inline comment after an unquoted value
+        if not key or not value or key in os.environ:
+            continue
+        os.environ[key] = value
+        applied[key] = value
+    return applied
+
+
+load_dotenv()
 
 
 def _env(name: str, default: str) -> str:

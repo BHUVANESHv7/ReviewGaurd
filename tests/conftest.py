@@ -11,6 +11,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+# Tests are offline and deterministic: never read the developer's .env (also inherited by servers we spawn).
+os.environ["RG_ENV_FILE"] = str(ROOT / "tests" / "no-such.env")
 
 from data.generate_sample import build  # noqa: E402
 

@@ -40,13 +40,20 @@ python -m scripts.ui_screenshots              # drives the UI in headless Chromi
 python -m scripts.evaluate                    # writes reports/evaluation.md
 ```
 
-**Optional real LLM.** It runs fully offline by default, using deterministic fallbacks. To use a real model:
+**Optional real LLM.** It runs fully offline by default, using deterministic fallbacks. To use a real model,
+put the key in `.env` at the project root (copy it from `.env.example`; `.env` is git-ignored):
 
 ```bash
-export GEMINI_API_KEY=...                       # tried first
-export OPENAI_API_KEY=...                       # tried second; any OpenAI-compatible server works:
-export RG_OPENAI_BASE_URL=http://localhost:11434/v1 RG_OPENAI_MODEL=llama3.1   # e.g. Ollama
+cp .env.example .env                            # PowerShell: Copy-Item .env.example .env
+# then edit .env:
+GEMINI_API_KEY=...                              # tried first
+OPENAI_API_KEY=...                              # tried second; any OpenAI-compatible server works:
+RG_OPENAI_BASE_URL=http://localhost:11434/v1    # e.g. Ollama, with RG_OPENAI_MODEL=llama3.1
 ```
+
+`app/config.py` loads `.env` on import; variables already set in the shell take precedence, and empty values fall
+back to the defaults. Every other setting (paths, timeouts, limits, demo fault injection) is listed in
+`.env.example`. Tests and `scripts/ui_screenshots.py` ignore `.env`, so they stay offline and deterministic.
 
 **Optional real data.** `python -m data.ingest_openalex --search "graph neural networks" --per-query 400`
 (needs network and a free OpenAlex key; see the note in that file: it was written but not run in the build

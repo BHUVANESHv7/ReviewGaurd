@@ -52,6 +52,7 @@ def server(tmp: Path, name: str, **extra_env):
            **extra_env}
     for k in ("GEMINI_API_KEY", "OPENAI_API_KEY", "RG_FAULTS"):
         env.pop(k, None)
+    env["RG_ENV_FILE"] = str(tmp / "no-such.env")  # offline, deterministic screenshots: ignore .env
     proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.api:app", "--port", str(port), "--log-level", "warning"],
                             cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     base = f"http://127.0.0.1:{port}"
