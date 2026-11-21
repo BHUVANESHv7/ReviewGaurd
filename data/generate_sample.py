@@ -394,7 +394,7 @@ def build(db_path: Path) -> dict:
             for pos, a in enumerate(m["authors"]):
                 c.execute("INSERT INTO manuscript_authors VALUES (?,?,?,?,?)",
                           (m["id"], pos, a["name"], a.get("email"), a.get("orcid")))
-    (ROOT / "data" / "ground_truth.json").write_text(json.dumps(gt, indent=2))
+    (ROOT / "data" / "ground_truth.json").write_text(json.dumps(gt, indent=2), encoding="utf-8", newline="\n")
     stats = {"authors": len(w.authors), "institutions": len(w.institutions), "works": len(w.works),
              "authorships": len(w.authorships), "manuscripts": len(manuscripts),
              "planted_labels": sum(len(v["labels"]) for k, v in gt.items() if not k.startswith("_"))}
