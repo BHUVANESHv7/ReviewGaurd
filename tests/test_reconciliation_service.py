@@ -129,3 +129,6 @@ def test_http_endpoints(http):  # noqa: F811
     assert requests.post(f"{http}/api/runs/{rid}/responses", json={"accepted": False}).status_code == 422
     got = requests.get(f"{http}/api/runs/{rid}/responses").json()
     assert got["reviewers"] == [] and got["summary"]["awaiting"] == 0
+    cov = requests.get(f"{http}/api/coverage").json()
+    assert cov["reviewers_reconciled"] == 0 and cov["blind_spot_list"] == []
+    assert "coverage" in requests.get(f"{http}/api/runs/{rid}").json()

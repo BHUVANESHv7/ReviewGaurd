@@ -101,6 +101,7 @@ verdict shows its evidence instead.
 | `GET /api/runs/{rid}/responses` | Each invited reviewer: reply (`awaiting` / `declined` / `accepted`), declaration and latest reconciliation, plus a summary |
 | `POST /api/runs/{rid}/responses` | Record a reviewer's reply: `{invitation_id, accepted, declaration}`. An acceptance needs a declaration (`{"none_declared": true}` or `items`); the first reply on file wins |
 | `POST /api/runs/{rid}/reconcile` | For finished runs: fetch replies, re-check each accepting reviewer on current data, compare with their declaration (`confirmed` / `undeclared` / `data_gap` / `outside_policy` / `outside_data`). If a re-check lookup fails, compares with the invitation-time report and says so |
+| `GET /api/coverage` | Journal-wide coverage from reconciled declarations: declared co-authorships/institutions, how many our data confirmed, and each blind spot (`not_found` or `check_skipped`). Runs also carry `coverage` (vetted/invited reviewers checked completely, missing checks by rule) and each candidate its own (`ran` of `applicable` checks; checks disabled by policy or not applicable are not counted against it) |
 | `PUT /api/policy[?editor=]` | Validates with the Policy model, writes `config/policy.yaml`, audits the change set |
 
 Each `ConflictReport` now carries `checks` (one `RuleCheck` per rule R1-R8 with status `pass`, `hit` or `skipped`,

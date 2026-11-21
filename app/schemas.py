@@ -380,5 +380,17 @@ class RecordResponse(BaseModel):
     editor: str = Field("editor", min_length=1, max_length=80)
 
 
+# --------------------------------------------------------------- coverage ----
+class CheckCoverage(BaseModel):
+    """How much of the conflict check actually ran for one reviewer. Counts only, no invented confidence."""
+    ran: int                                   # checks that ran (pass or hit)
+    applicable: int                            # ran + skipped for missing data
+    missing_data: list[RuleCheck] = Field(default_factory=list)  # skipped: data absent or lookup failed
+    disabled_by_policy: list[str] = Field(default_factory=list)
+    not_applicable: list[str] = Field(default_factory=list)
+    unchecked_authors: list[str] = Field(default_factory=list)   # manuscript authors we could not identify
+    complete: bool                             # nothing missing and every manuscript author checked
+
+
 ConflictReport.model_rebuild()
 CandidateProfile.model_rebuild()

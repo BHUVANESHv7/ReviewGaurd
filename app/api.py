@@ -23,6 +23,7 @@ from starlette.staticfiles import StaticFiles
 import yaml
 
 from app.config import ROOT, get_settings
+from app.conflict.coverage import journal_coverage, report_coverage
 from app.conflict.policy import load_policy
 from app.db import Store
 from app import reconciliation
@@ -178,6 +179,17 @@ async def audit_log(request: Request):
     return JSONResponse([{**r, "details": json.loads(r["details"])} for r in rows])
 
 
+
+@handle
+async def coverage(request: Request):
+    """Journal-wide: declared relationships our data confirmed, and every blind spot it missed."""
+    rows = request.app.state.store.query(
+        "SELECT c.run_id, r.manuscript_id, c.result, c.checked_at FROM reconciliations c "
+        "JOIN runs r ON r.id = c.run_id ORDER BY c.checked_at")
+    return JSONResponse(journal_coverage([{"run_id": r["run_id"], "manuscript_id": r["manuscript_id"],
+                                           "reconciliation": json.loads(r["result"]), "checked_at": r["checked_at"]}
+                                          for r in rows]))
+
 @handle
 async def start_run(request: Request):
     body = await _body(request, StartRun)
@@ -225,7 +237,8 @@ async def get_candidate(request: Request):
     rec_row = request.app.state.store.one("SELECT result FROM reconciliations WHERE run_id=? AND reviewer_id=?",
                                           (rid, cid))
     return JSONResponse({"run_id": rid, "candidate_id": cid,
-                         "reconciliation": json.loads(rec_row["result"]) if rec_row else None, "candidate": cand, "report": rep, "ranked": ranked,
+                         "reconciliation": json.loads(rec_row["result"]) if rec_row else None,
+                         "coverage": report_coverage(rep).model_dump(mode="json") if rep else None, "candidate": cand, "report": rep, "ranked": ranked,
                          "category": category, "approved": cid in appr.get("reviewer_ids", []),
                          "override_justification": (appr.get("justifications") or {}).get(cid),
                          "invitation": next((i for i in state.get("invitations", []) if i["reviewer_id"] == cid),
@@ -332,7 +345,7 @@ routes = [
     Route("/api/manuscripts", create_manuscript, methods=["POST"]),
     Route("/api/manuscripts/{mid}", get_manuscript),
     Route("/api/policy", get_policy, methods=["GET"]), Route("/api/policy", put_policy, methods=["PUT"]),
-    Route("/api/audit", audit_log),
+    Route("/api/audit", audit_log), Route("/api/coverage", coverage),
     Route("/api/runs", list_runs, methods=["GET"]), Route("/api/runs", start_run, methods=["POST"]),
     Route("/api/runs/{rid}", get_run), Route("/api/runs/{rid}/events", events),
     Route("/api/runs/{rid}/approve", approve_run, methods=["POST"]),

@@ -14,6 +14,7 @@ import uuid
 
 from app.agents.base import RunContext
 from app.config import Settings, get_settings
+from app.conflict.coverage import run_coverage
 from app.conflict.policy import load_policy
 from app.db import Store
 from app.graph.engine import Runner
@@ -227,4 +228,5 @@ def run_view(store: Store, run_id: str) -> dict:
         "ranker_provider": state.get("ranker_provider"),
         "created_at": row["created_at"], "updated_at": row["updated_at"],
         "progress": run_progress(store, run_id, row["status"], row["next_node"], state),
+        "coverage": run_coverage(state.get("reports", {}), [i["reviewer_id"] for i in state.get("invitations", [])]),
     }
