@@ -70,6 +70,23 @@ CREATE TABLE IF NOT EXISTS invitations (
 );
 
 -- Workflow state, traces, cost ---------------------------------------------
+-- Reviewer replies to invitations, with their competing-interest declaration (editorial-mcp)
+CREATE TABLE IF NOT EXISTS reviewer_responses (
+    invitation_id TEXT PRIMARY KEY REFERENCES invitations(id),
+    manuscript_id TEXT NOT NULL, reviewer_id TEXT NOT NULL,
+    accepted INTEGER NOT NULL,
+    declaration TEXT,              -- JSON Declaration; NULL when the reviewer declined
+    source TEXT NOT NULL,          -- 'recorded' (entered by the editor) or 'simulated' (demo inbox)
+    received_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_responses_ms ON reviewer_responses(manuscript_id);
+-- Demo only: the reply each simulated reviewer sends once invited (filled by data/generate_sample.py)
+CREATE TABLE IF NOT EXISTS scripted_replies (
+    manuscript_id TEXT NOT NULL, reviewer_id TEXT NOT NULL,
+    accepted INTEGER NOT NULL, declaration TEXT,
+    PRIMARY KEY (manuscript_id, reviewer_id)
+);
+
 CREATE TABLE IF NOT EXISTS runs (
     id TEXT PRIMARY KEY, manuscript_id TEXT NOT NULL, status TEXT NOT NULL,
     policy TEXT NOT NULL, next_node TEXT, state TEXT, error TEXT,

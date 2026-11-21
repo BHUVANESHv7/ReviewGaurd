@@ -148,8 +148,9 @@ Mobile: ![Queue](design/screenshots/mobile-01-queue.png) ![Review](design/screen
    search_experts  (TF-IDF + BM25, RRF)                 get_reviewer_load
    find_authors · get_author                             send_invitation  (UNIQUE idempotency key)
    get_coauthors · get_affiliations                      list_invitations
+                                                        record_reviewer_response · list_reviewer_responses
         │
- SQLite: authors, works, authorships, institutions, affiliations, manuscripts, invitations,
+ SQLite: authors, works, authorships, institutions, affiliations, manuscripts, invitations, reviewer_responses,
          runs, checkpoints, conflict_reports, events (trace), llm_calls, tool_calls, audit_log
 ```
 
@@ -207,6 +208,7 @@ UNVERIFIED need an explicit, audited editor override.
 | Server stopped mid-run | On startup, runs left `running`/`pending` are marked failed and can be resumed | `test_ui_backend.py::test_runs_interrupted_by_a_restart_become_resumable` |
 | Loop | Widening capped | `test_workflow.py::test_widen_loop_is_bounded` |
 | Double approval or retry | One invitation only | `test_mcp.py::test_send_invitation_is_idempotent`, `test_workflow.py::test_second_run_same_manuscript_does_not_duplicate_invites` |
+| Reviewer reply retried | First reply on file wins; invalid declarations rejected, not retried | `test_responses.py::test_record_response_is_validated_and_idempotent`, `test_responses.py::test_invalid_replies_are_rejected_without_retry` |
 | LLM timeout, 429, malformed JSON, auth error | Retry, repair, fallback, breaker | `test_llm.py` |
 | Prompt injection in manuscript | Detected and warned; no effect on verdicts | `test_workflow.py::test_prompt_injection_has_no_effect` |
 

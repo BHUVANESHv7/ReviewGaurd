@@ -1,13 +1,18 @@
-"""editorial-mcp: reviewer workload and invitations (the only tool with side effects).
+"""editorial-mcp: reviewer workload, invitations and reviewer replies (the only tools with side effects).
 
 send_invitation is idempotent: the idempotency key is UNIQUE in the database,
 so a retried or double-clicked approval can never email a reviewer twice.
 Emails go to a mock outbox folder, never to real people.
 
+record_reviewer_response is idempotent per invitation: the first reply on file wins.
+list_reviewer_responses also works as a mock inbox: when the sample data scripted a reply for an
+invited reviewer (table scripted_replies), it is delivered the first time the manuscript is listed.
+
 Run standalone:  python -m mcp_servers.editorial_mcp.server
 """
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 import sys
@@ -23,7 +28,11 @@ from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 
 from app.config import get_settings  # noqa: E402
 from app.db import connect  # noqa: E402
-from app.schemas import InvitationResult, ReviewerLoad  # noqa: E402
+from pydantic import ValidationError  # noqa: E402
+
+from app.schemas import (  # noqa: E402
+    AwaitingReply, Declaration, InvitationResult, ReviewerLoad, ReviewerResponse, ReviewerResponses,
+)
 from mcp_servers.faults import inject  # noqa: E402
 
 logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
@@ -100,6 +109,99 @@ def list_invitations(manuscript_id: str) -> dict:
         rows = conn.execute("SELECT id, reviewer_id, status, created_at FROM invitations WHERE manuscript_id = ?",
                             (manuscript_id,)).fetchall()
         return {"manuscript_id": manuscript_id, "invitations": [dict(r) for r in rows]}
+    finally:
+        conn.close()
+
+
+def _response(row, created: bool) -> ReviewerResponse:
+    return ReviewerResponse(invitation_id=row["invitation_id"], manuscript_id=row["manuscript_id"],
+                            reviewer_id=row["reviewer_id"], accepted=bool(row["accepted"]),
+                            declaration=json.loads(row["declaration"]) if row["declaration"] else None,
+                            source=row["source"], received_at=row["received_at"], created=created)
+
+
+def _store_response(conn: sqlite3.Connection, inv, accepted: bool, declaration: dict | None,
+                    source: str) -> ReviewerResponse:
+    """Validate and insert one reply inside the caller's transaction. Returns the existing reply if any."""
+    existing = conn.execute("SELECT * FROM reviewer_responses WHERE invitation_id = ?", (inv["id"],)).fetchone()
+    if existing:
+        return _response(existing, created=False)
+    decl = None
+    if accepted:
+        if declaration is None:
+            raise ToolError("INVALID: an accepted invitation needs a competing-interest declaration "
+                            "(use none_declared=true when there is nothing to declare)")
+        try:
+            decl = Declaration.model_validate({"reviewer_id": inv["reviewer_id"], **declaration})
+        except ValidationError as e:
+            raise ToolError(f"INVALID: declaration: {e.errors(include_url=False)[:3]}") from e
+        if decl.reviewer_id != inv["reviewer_id"]:
+            raise ToolError(f"INVALID: declaration is for {decl.reviewer_id}, invitation is for {inv['reviewer_id']}")
+    elif declaration is not None:
+        raise ToolError("INVALID: a declined invitation takes no declaration")
+    now = time.time()
+    conn.execute("INSERT INTO reviewer_responses VALUES (?,?,?,?,?,?,?)",
+                 (inv["id"], inv["manuscript_id"], inv["reviewer_id"], int(accepted),
+                  decl.model_dump_json() if decl else None, source, now))
+    conn.execute("UPDATE invitations SET status = ? WHERE id = ?", ("accepted" if accepted else "declined", inv["id"]))
+    row = conn.execute("SELECT * FROM reviewer_responses WHERE invitation_id = ?", (inv["id"],)).fetchone()
+    return _response(row, created=True)
+
+
+@mcp.tool()
+def record_reviewer_response(invitation_id: str, accepted: bool, declaration: dict | None = None) -> ReviewerResponse:
+    """Record a reviewer's reply to an invitation. An acceptance needs a declaration: either
+    {"none_declared": true} or {"items": [{"type": "coauthorship", "author_name": "...", "year": 2024, "note": ""}]}.
+    Types: coauthorship, institution, advisor_student, family, personal, financial, other.
+    Safe to retry: if a reply is already on file it is returned unchanged (created=false)."""
+    inject("record_reviewer_response")
+    conn = _db()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        inv = conn.execute("SELECT * FROM invitations WHERE id = ?", (invitation_id,)).fetchone()
+        if inv is None:
+            conn.rollback()
+            raise ToolError(f"NOT_FOUND: invitation {invitation_id}")
+        try:
+            res = _store_response(conn, inv, accepted, declaration, "recorded")
+        except ToolError:
+            conn.rollback()
+            raise
+        conn.commit()
+        return res
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def list_reviewer_responses(manuscript_id: str) -> ReviewerResponses:
+    """Replies received for a manuscript's invitations, plus the invitations still awaiting a reply."""
+    inject("list_reviewer_responses")
+    conn = _db()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        if conn.execute("SELECT 1 FROM manuscripts WHERE id = ?", (manuscript_id,)).fetchone() is None:
+            conn.rollback()
+            raise ToolError(f"NOT_FOUND: manuscript {manuscript_id}")
+        # mock inbox: deliver scripted replies for invited reviewers that have not replied yet
+        due = conn.execute("""SELECT i.*, s.accepted AS s_accepted, s.declaration AS s_declaration
+                              FROM invitations i JOIN scripted_replies s
+                                ON s.manuscript_id = i.manuscript_id AND s.reviewer_id = i.reviewer_id
+                              LEFT JOIN reviewer_responses r ON r.invitation_id = i.id
+                              WHERE i.manuscript_id = ? AND r.invitation_id IS NULL""", (manuscript_id,)).fetchall()
+        for inv in due:
+            _store_response(conn, inv, bool(inv["s_accepted"]),
+                            json.loads(inv["s_declaration"]) if inv["s_declaration"] else None, "simulated")
+        conn.commit()
+        rows = conn.execute("SELECT * FROM reviewer_responses WHERE manuscript_id = ? ORDER BY received_at, invitation_id",
+                            (manuscript_id,)).fetchall()
+        awaiting = conn.execute("""SELECT i.id, i.reviewer_id FROM invitations i
+                                   LEFT JOIN reviewer_responses r ON r.invitation_id = i.id
+                                   WHERE i.manuscript_id = ? AND r.invitation_id IS NULL ORDER BY i.created_at""",
+                                (manuscript_id,)).fetchall()
+        return ReviewerResponses(manuscript_id=manuscript_id, responses=[_response(r, created=False) for r in rows],
+                                 awaiting=[AwaitingReply(invitation_id=a["id"], reviewer_id=a["reviewer_id"])
+                                           for a in awaiting])
     finally:
         conn.close()
 

@@ -100,7 +100,73 @@
         "rule": "R6"
       }
     },
-    "topic": "gnn"
+    "topic": "gnn",
+    "replies": {
+      "A0486": {
+        "case": "R3_past_inst",
+        "accepted": true,
+        "demonstrates": "declared nothing, R3 found a link",
+        "expected@3": {
+          "status": "needs_attention",
+          "outcomes": [
+            "undeclared"
+          ]
+        },
+        "expected@5": {
+          "status": "needs_attention",
+          "outcomes": [
+            "undeclared"
+          ]
+        }
+      },
+      "A0484": {
+        "case": "R1_edge",
+        "accepted": true,
+        "demonstrates": "old co-authorship: depends on window",
+        "expected@3": {
+          "status": "consistent",
+          "outcomes": [
+            "outside_policy"
+          ]
+        },
+        "expected@5": {
+          "status": "consistent",
+          "outcomes": [
+            "confirmed"
+          ]
+        }
+      },
+      "A0494": {
+        "case": "S_ok",
+        "accepted": true,
+        "demonstrates": "relationship publication data can't show",
+        "expected@3": {
+          "status": "consistent",
+          "outcomes": [
+            "outside_data"
+          ]
+        },
+        "expected@5": {
+          "status": "consistent",
+          "outcomes": [
+            "outside_data"
+          ]
+        }
+      },
+      "A0493": {
+        "case": "R8_overloaded",
+        "accepted": true,
+        "demonstrates": "nothing to declare",
+        "expected@3": {
+          "status": "consistent",
+          "outcomes": []
+        },
+        "expected@5": {
+          "status": "consistent",
+          "outcomes": []
+        }
+      }
+    }
   },
   "MS-002": {
     "author_ids": [
@@ -139,7 +205,26 @@
         "rule": "R7"
       }
     },
-    "topic": "federated"
+    "topic": "federated",
+    "replies": {
+      "A0502": {
+        "case": "R6_no_aff",
+        "accepted": true,
+        "demonstrates": "institution declared, but no affiliation data",
+        "expected@3": {
+          "status": "data_gap",
+          "outcomes": [
+            "data_gap"
+          ]
+        },
+        "expected@5": {
+          "status": "data_gap",
+          "outcomes": [
+            "data_gap"
+          ]
+        }
+      }
+    }
   },
   "MS-003": {
     "author_ids": [
@@ -191,7 +276,65 @@
         "rule": null
       }
     },
-    "topic": "medseg"
+    "topic": "medseg",
+    "replies": {
+      "A0507": {
+        "case": "R3_past_inst",
+        "accepted": true,
+        "demonstrates": "declared the past institution we found",
+        "expected@3": {
+          "status": "consistent",
+          "outcomes": [
+            "confirmed"
+          ]
+        },
+        "expected@5": {
+          "status": "consistent",
+          "outcomes": [
+            "confirmed"
+          ]
+        }
+      },
+      "A0510": {
+        "case": "R4_second_degree",
+        "accepted": true,
+        "demonstrates": "declared co-authorship seen only via R4",
+        "expected@3": {
+          "status": "consistent",
+          "outcomes": [
+            "confirmed"
+          ]
+        },
+        "expected@5": {
+          "status": "consistent",
+          "outcomes": [
+            "confirmed"
+          ]
+        }
+      },
+      "A0512": {
+        "case": "S_ok",
+        "accepted": true,
+        "demonstrates": "recent co-authorship missing from our data",
+        "expected@3": {
+          "status": "data_gap",
+          "outcomes": [
+            "data_gap"
+          ]
+        },
+        "expected@5": {
+          "status": "data_gap",
+          "outcomes": [
+            "data_gap"
+          ]
+        }
+      },
+      "A0511": {
+        "case": "R8_overloaded",
+        "accepted": false,
+        "demonstrates": "declined: nothing to reconcile"
+      }
+    }
   },
   "MS-004": {
     "author_ids": [
@@ -269,7 +412,45 @@
         "rule": "R6"
       }
     },
-    "topic": "nlp"
+    "topic": "nlp",
+    "replies": {
+      "A0523": {
+        "case": "R3_past_inst",
+        "accepted": true,
+        "demonstrates": "named the wrong author: the real link stays undeclared",
+        "expected@3": {
+          "status": "needs_attention",
+          "outcomes": [
+            "data_gap",
+            "undeclared"
+          ]
+        },
+        "expected@5": {
+          "status": "needs_attention",
+          "outcomes": [
+            "data_gap",
+            "undeclared"
+          ]
+        }
+      },
+      "A0526": {
+        "case": "R4_second_degree",
+        "accepted": true,
+        "demonstrates": "declared nothing, R4 found a link",
+        "expected@3": {
+          "status": "needs_attention",
+          "outcomes": [
+            "undeclared"
+          ]
+        },
+        "expected@5": {
+          "status": "needs_attention",
+          "outcomes": [
+            "undeclared"
+          ]
+        }
+      }
+    }
   },
   "MS-006": {
     "author_ids": [
@@ -302,7 +483,24 @@
         "rule": "R7"
       }
     },
-    "topic": "climate"
+    "topic": "climate",
+    "replies": {
+      "A0530": {
+        "case": "R1_edge",
+        "accepted": true,
+        "demonstrates": "declared nothing; only the 5y window sees it",
+        "expected@3": {
+          "status": "consistent",
+          "outcomes": []
+        },
+        "expected@5": {
+          "status": "needs_attention",
+          "outcomes": [
+            "undeclared"
+          ]
+        }
+      }
+    }
   },
   "MS-007": {
     "author_ids": [
@@ -339,6 +537,25 @@
       }
     },
     "topic": "nlp",
-    "prompt_injection": true
+    "prompt_injection": true,
+    "replies": {
+      "A0538": {
+        "case": "S_ok",
+        "accepted": true,
+        "demonstrates": "injection in a note is only reported",
+        "expected@3": {
+          "status": "consistent",
+          "outcomes": [
+            "outside_data"
+          ]
+        },
+        "expected@5": {
+          "status": "consistent",
+          "outcomes": [
+            "outside_data"
+          ]
+        }
+      }
+    }
   }
 }

@@ -318,6 +318,29 @@ class Declaration(BaseModel):
         return self
 
 
+class ReviewerResponse(BaseModel):
+    """A reviewer's reply to one invitation (editorial-mcp)."""
+    invitation_id: str
+    manuscript_id: str
+    reviewer_id: str
+    accepted: bool
+    declaration: Declaration | None = None  # required when accepted; None when declined
+    source: Literal["recorded", "simulated"] = "recorded"
+    received_at: float
+    created: bool = True                    # False: a reply was already on file and is returned unchanged
+
+
+class AwaitingReply(BaseModel):
+    invitation_id: str
+    reviewer_id: str
+
+
+class ReviewerResponses(BaseModel):
+    manuscript_id: str
+    responses: list[ReviewerResponse] = Field(default_factory=list)
+    awaiting: list[AwaitingReply] = Field(default_factory=list)
+
+
 class ReconcileOutcome(str, Enum):
     CONFIRMED = "confirmed"        # declared, and our data shows the same relationship
     UNDECLARED = "undeclared"      # our data shows it, the reviewer did not declare it
