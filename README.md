@@ -275,11 +275,11 @@ On the synthetic dataset (8 manuscripts, 538 authors, 1,789 papers, 37 planted c
   3 and 5 years; **0 unsafe misses**.
 - **Shortlist safety:** a keyword-only top-5 contained **25 of 40** problematic reviewers (3-year policy).
   ReviewGuard's shortlist contained **0 of 35**.
-- **Parallel vetting:** with 50 ms per lookup, vetting 26 candidates took 5.19 s sequentially, 1.11 s at
-  concurrency 5 and 0.70 s at 10 (timings vary from run to run and machine to machine).
-- **Fault tolerance:** with 30% transient errors on two tools, 29 retries absorbed every failure: no call still
-  failed and no verdict differed from ground truth. (In earlier runs one lookup still failed; it became
-  UNVERIFIED, never CLEAR.)
+- **Parallel vetting:** with 50 ms per lookup, vetting 26 candidates took 5.74 s sequentially, 1.23 s at
+  concurrency 5 and 1.00 s at 10 (timings vary from run to run and machine to machine).
+- **Fault tolerance:** with 30% transient errors on two tools, 28 retries absorbed all but one failure. The one
+  lookup that still failed made that candidate UNVERIFIED, never CLEAR: 1 verdict differed from ground truth,
+  0 unsafe. (Which calls fail varies between runs; some runs absorb every failure.)
 - **Retrieval:** nDCG@10 was TF-IDF 0.927, BM25 0.949 and hybrid 0.947. **The hybrid did not beat BM25 here.**
   It is kept as the default for robustness on real, noisier text, but this dataset doesn't show an
   improvement.

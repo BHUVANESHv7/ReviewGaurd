@@ -85,25 +85,76 @@
   },
   "parallel": {
     "concurrency_1": {
-      "vet_seconds": 5.19,
+      "vet_seconds": 5.74,
       "candidates": 26
     },
     "concurrency_5": {
-      "vet_seconds": 1.11,
+      "vet_seconds": 1.23,
       "candidates": 26
     },
     "concurrency_10": {
-      "vet_seconds": 0.7,
+      "vet_seconds": 1.0,
       "candidates": 26
     }
   },
   "faults": {
     "status": "awaiting_approval",
     "tool_calls": 113,
-    "retries": 29,
-    "calls_failed_after_retries": 0,
-    "verdicts_differing_from_truth": 0,
+    "retries": 28,
+    "calls_failed_after_retries": 1,
+    "verdicts_differing_from_truth": 1,
     "of_which_unsafe_clear": 0
   },
-  "eval_seconds": 122.3
+  "reconciliation": {
+    "3y": {
+      "replies_checked": 12,
+      "outcomes_correct": "12/12",
+      "status_correct": "12/12",
+      "end_to_end_correct": "13/13",
+      "not_invitable": [],
+      "late_conflicts_caught": "2/2",
+      "lookup_failure_softened": "0/12",
+      "undeclared_shown_consistent": [],
+      "coverage": {
+        "reviewers_reconciled": 12,
+        "detectable_declared": 5,
+        "confirmed_by_data": 2,
+        "blind_spots": 3,
+        "undeclared_found": 3,
+        "outside_policy": 1,
+        "outside_data": 2
+      }
+    },
+    "5y": {
+      "replies_checked": 12,
+      "outcomes_correct": "12/12",
+      "status_correct": "12/12",
+      "end_to_end_correct": "11/11",
+      "not_invitable": [
+        [
+          "MS-001",
+          "A0484",
+          "R1_edge"
+        ],
+        [
+          "MS-006",
+          "A0530",
+          "R1_edge"
+        ]
+      ],
+      "late_conflicts_caught": "1/1",
+      "lookup_failure_softened": "0/10",
+      "undeclared_shown_consistent": [],
+      "coverage": {
+        "reviewers_reconciled": 10,
+        "detectable_declared": 5,
+        "confirmed_by_data": 2,
+        "blind_spots": 3,
+        "undeclared_found": 3,
+        "outside_policy": 0,
+        "outside_data": 2
+      }
+    }
+  },
+  "eval_seconds": 348.8
 }
