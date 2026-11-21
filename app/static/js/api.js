@@ -1,0 +1,55 @@
+// Thin fetch wrapper. Non-2xx responses throw ApiError with the server's {error, details}.
+
+export class ApiError extends Error {
+  constructor(status, message, details) {
+    super(message);
+    this.status = status;
+    this.details = details;
+  }
+}
+
+async function request(method, url, body) {
+  let res;
+  try {
+    res = await fetch(url, {
+      method,
+      headers: body !== undefined ? { "Content-Type": "application/json" } : {},
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch (e) {
+    throw new ApiError(0, "Cannot reach the ReviewGuard server. Is it running?");
+  }
+  let data = null;
+  const text = await res.text();
+  if (text) {
+    try { data = JSON.parse(text); } catch { data = { error: text }; }
+  }
+  if (!res.ok) {
+    const msg = data?.error || `${res.status} ${res.statusText}`;
+    throw new ApiError(res.status, msg, data?.details);
+  }
+  return data;
+}
+
+const enc = encodeURIComponent;
+export const api = {
+  manuscripts: () => request("GET", "/api/manuscripts"),
+  manuscript: (id) => request("GET", `/api/manuscripts/${enc(id)}`),
+  createManuscript: (body) => request("POST", "/api/manuscripts", body),
+  policy: () => request("GET", "/api/policy"),
+  savePolicy: (body, editor) => request("PUT", `/api/policy${editor ? `?editor=${enc(editor)}` : ""}`, body),
+  runs: (manuscriptId) => request("GET", `/api/runs${manuscriptId ? `?manuscript_id=${enc(manuscriptId)}` : ""}`),
+  run: (id) => request("GET", `/api/runs/${enc(id)}`),
+  startRun: (manuscript_id, policy_overrides) => request("POST", "/api/runs", { manuscript_id, policy_overrides }),
+  approve: (id, body) => request("POST", `/api/runs/${enc(id)}/approve`, body),
+  resume: (id) => request("POST", `/api/runs/${enc(id)}/resume`, {}),
+  report: (id) => request("GET", `/api/runs/${enc(id)}/report`),
+  trace: (id) => request("GET", `/api/runs/${enc(id)}/trace`),
+  candidate: (rid, cid) => request("GET", `/api/runs/${enc(rid)}/candidates/${enc(cid)}`),
+  audit: (limit = 100) => request("GET", `/api/audit?limit=${limit}`),
+};
+
+// Pydantic error loc -> dotted key, e.g. ["authors", 0, "name"] -> "authors.0.name"
+export function locKey(loc) {
+  return (loc || []).filter((p) => p !== "body").join(".");
+}

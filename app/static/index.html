@@ -2,205 +2,58 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" href="data:,">
-<title>ReviewGuard · reviewer matching with conflict screening</title>
-<style>
-  :root { --bg:#f7f7f5; --card:#fff; --ink:#1d1d1b; --muted:#6b6a65; --line:#e3e2dc; --accent:#2f5bd3;
-          --ok:#1f7a4d; --okbg:#e7f4ec; --flag:#8a5a00; --flagbg:#fbf1dc; --unv:#5b4bb7; --unvbg:#eeecfb;
-          --bad:#a32d2d; --badbg:#fbe9e9; }
-  * { box-sizing: border-box; }
-  body { margin:0; font:15px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:var(--ink); }
-  header { padding:18px 28px; border-bottom:1px solid var(--line); background:var(--card); display:flex; align-items:baseline; gap:14px; }
-  header h1 { font-size:20px; margin:0; } header span { color:var(--muted); font-size:14px; }
-  main { display:grid; grid-template-columns: 340px 1fr; gap:20px; padding:20px 28px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
-  h2 { font-size:15px; margin:0 0 10px; } h3 { font-size:14px; margin:16px 0 8px; }
-  label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
-  select, button, textarea { font:inherit; }
-  select { width:100%; padding:7px; border:1px solid var(--line); border-radius:6px; background:#fff; }
-  button { padding:8px 14px; border-radius:6px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; }
-  button.secondary { background:#fff; color:var(--accent); }
-  button:disabled { opacity:.5; cursor:not-allowed; }
-  .row { display:flex; gap:8px; align-items:center; margin-top:12px; flex-wrap:wrap; }
-  .muted { color:var(--muted); font-size:13px; }
-  #log { height:260px; overflow:auto; font:12px/1.45 ui-monospace, Menlo, monospace; background:#fbfbfa; border:1px solid var(--line); border-radius:6px; padding:8px; }
-  #log div { white-space:pre-wrap; } .t-warning { color:var(--flag); } .t-status { color:var(--accent); font-weight:600; }
-  .t-candidate_vetted.v-CONFLICT { color:var(--bad); } .t-candidate_vetted.v-CLEAR { color:var(--ok); }
-  table { width:100%; border-collapse:collapse; font-size:14px; }
-  th, td { text-align:left; padding:7px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
-  th { font-size:12px; color:var(--muted); font-weight:600; }
-  .pill { display:inline-block; padding:1px 8px; border-radius:99px; font-size:12px; font-weight:600; }
-  .CLEAR { background:var(--okbg); color:var(--ok); } .FLAG { background:var(--flagbg); color:var(--flag); }
-  .UNVERIFIED { background:var(--unvbg); color:var(--unv); } .CONFLICT { background:var(--badbg); color:var(--bad); }
-  .ev { font-size:12.5px; color:var(--muted); margin-top:3px; }
-  .status { font-weight:600; } .stats { display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; }
-  .stat { border:1px solid var(--line); border-radius:8px; padding:8px 10px; } .stat b { display:block; font-size:18px; }
-  .err { color:var(--bad); font-size:13px; margin-top:8px; }
-  .hidden { display:none; }
-</style>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="ReviewGuard: conflict-aware peer-reviewer matching for journal editors">
+<meta name="theme-color" content="#132338">
+<title>ReviewGuard</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23132338' d='M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5z'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400;1,600&display=swap">
+<link rel="stylesheet" href="/static/css/app.css">
+<script type="module" src="/static/js/app.js"></script>
 </head>
 <body>
-<header><h1>ReviewGuard</h1><span>Reviewer matching with evidence-backed conflict screening</span></header>
-<main>
-  <section>
-    <div class="card">
-      <h2>1. Choose a manuscript</h2>
-      <select id="ms"></select>
-      <div id="msinfo" class="muted" style="margin-top:8px"></div>
-      <label for="years">Co-authorship conflict window</label>
-      <select id="years"><option value="3">3 years</option><option value="5">5 years</option></select>
-      <div class="row"><button id="start">Find reviewers</button></div>
-    </div>
-    <div class="card">
-      <h2>Live trace</h2>
-      <div id="runline" class="muted">No run yet.</div>
-      <div id="log"></div>
-    </div>
-  </section>
-  <section>
-    <div class="card" id="results">
-      <h2>2. Review the shortlist <span id="status" class="status"></span></h2>
-      <div id="warnings"></div>
-      <div id="empty" class="muted">Start a run to see ranked candidates, flags and conflicts with their evidence.</div>
-      <div id="body" class="hidden">
-        <h3>Recommended (CLEAR, ranked by expertise and availability)</h3>
-        <table><thead><tr><th></th><th>#</th><th>Reviewer</th><th>Score</th><th>Why</th></tr></thead><tbody id="shortlist"></tbody></table>
-        <h3>Needs your judgement</h3>
-        <p class="muted">Flagged or unverified. Tick "override" to invite one anyway; your decision is audited.</p>
-        <table><thead><tr><th></th><th>Reviewer</th><th>Verdict</th><th>Reason and evidence</th><th>Override</th></tr></thead><tbody id="judgment"></tbody></table>
-        <h3>Conflicts (cannot be invited)</h3>
-        <table><thead><tr><th>Reviewer</th><th>Verdict</th><th>Evidence</th></tr></thead><tbody id="conflicts"></tbody></table>
-        <h3>Clear but overloaded</h3>
-        <table><thead><tr><th>Reviewer</th><th>Active reviews</th></tr></thead><tbody id="overloaded"></tbody></table>
-        <div class="row"><button id="approve">Approve and send invitations</button><span id="approvemsg" class="muted"></span></div>
-        <div id="apperr" class="err"></div>
-        <div id="invites"></div>
-      </div>
-    </div>
-    <div class="card hidden" id="reportcard">
-      <h2>Run report</h2>
-      <div class="stats" id="stats"></div>
-      <h3>Tool calls</h3>
-      <table><thead><tr><th>Server</th><th>Tool</th><th>Calls</th><th>Avg ms</th><th>Retries</th><th>Failures</th></tr></thead><tbody id="tools"></tbody></table>
-      <h3>LLM usage</h3>
-      <table><thead><tr><th>Agent</th><th>Provider</th><th>Tokens in/out</th><th>Cost (USD)</th></tr></thead><tbody id="llm"></tbody></table>
-    </div>
-  </section>
-</main>
-<script>
-const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-let runId = null, lastEvent = 0, source = null;
+<a class="skip-link" href="#main">Skip to content</a>
 
-async function api(path, opts = {}) {
-  const r = await fetch(path, {headers: {"Content-Type": "application/json"}, ...opts});
-  const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(body.details ? JSON.stringify(body.details) : (body.error || r.statusText));
-  return body;
-}
+<div class="shell">
+  <aside class="sidebar" aria-label="Primary">
+    <a class="brand" href="#/queue" aria-label="ReviewGuard home">
+      <span class="brand-mark" data-icon="shield"></span>
+      <span class="brand-text"><strong>ReviewGuard</strong><small id="journal-name">Editorial integrity</small></span>
+    </a>
+    <nav class="side-nav">
+      <a href="#/queue" data-nav="queue"><span data-icon="inbox"></span>Queue</a>
+      <a href="#/manuscripts/new" data-nav="new"><span data-icon="plus"></span>New manuscript</a>
+      <a href="#/queue" data-nav="pipeline" data-run-link="live"><span data-icon="pipeline"></span>Pipeline</a>
+      <a href="#/queue" data-nav="shortlist" data-run-link="review"><span data-icon="shortlist"></span>Shortlist</a>
+      <a href="#/policy" data-nav="policy"><span data-icon="policy"></span>Policy</a>
+      <a href="#/audit" data-nav="audit"><span data-icon="audit"></span>Audit log</a>
+    </nav>
+    <p class="side-foot">Rules are code, not prompts. Every verdict carries its evidence.</p>
+  </aside>
 
-async function loadManuscripts() {
-  const list = await api("/api/manuscripts");
-  $("ms").innerHTML = list.map(m => `<option value="${esc(m.id)}">${esc(m.id)}: ${esc(m.title)}</option>`).join("");
-  showMs();
-}
-async function showMs() {
-  const m = await api(`/api/manuscripts/${$("ms").value}`);
-  $("msinfo").innerHTML = `<b>Authors:</b> ${m.authors.map(a => esc(a.name)).join(", ")}<br>` +
-    `<b>Suggested reviewers:</b> ${m.suggested_reviewers.map(s => esc(s.name)).join(", ") || "none"}`;
-}
-$("ms").onchange = showMs;
+  <header class="topbar">
+    <a class="brand" href="#/queue" aria-label="ReviewGuard home">
+      <span class="brand-mark" data-icon="shield"></span>
+      <span class="brand-text"><strong>ReviewGuard</strong></span>
+    </a>
+    <a class="topbar-link" href="#/audit" data-nav="audit"><span data-icon="audit"></span><span>Audit</span></a>
+  </header>
 
-function logLine(ev) {
-  const d = ev.data || {};
-  let text = `${ev.type}${ev.agent ? " · " + ev.agent : ""}`;
-  if (ev.type === "candidate_vetted") text += ` · ${d.name} → ${d.verdict}${d.rules.length ? " (" + d.rules.join(",") + ")" : ""}`;
-  else if (ev.type === "status") text += ` · ${d.status}${d.error ? " · " + d.error : ""}`;
-  else if (ev.type === "node_end") text += ` · ${d.duration_ms} ms`;
-  else if (ev.type === "route") text += ` → ${d.next}`;
-  else if (ev.type === "warning") text += ` · ${d.message}`;
-  else if (ev.type === "tool_call") text += ` · ${d.tool} attempts=${d.attempts} ok=${d.ok}${d.error ? " · " + d.error : ""}`;
-  else if (ev.type === "llm_call") text += ` · ${d.provider}/${d.model} ${d.input_tokens}+${d.output_tokens} tok`;
-  else if (ev.type === "mcp_connected") text += ` · ${d.server}: ${d.tools.join(", ")}`;
-  else if (ev.type === "invitation") text += ` · ${d.reviewer} ${d.status}`;
-  const div = document.createElement("div");
-  div.className = `t-${ev.type} v-${d.verdict || ""}`;
-  div.textContent = text;
-  $("log").appendChild(div);
-  $("log").scrollTop = $("log").scrollHeight;
-}
+  <main id="main" tabindex="-1"></main>
+</div>
 
-function follow() {
-  if (source) source.close();
-  source = new EventSource(`/api/runs/${runId}/events?after=${lastEvent}`);
-  source.addEventListener("trace", (e) => { lastEvent = Number(e.lastEventId); logLine(JSON.parse(e.data)); });
-  source.addEventListener("end", async () => { source.close(); await refresh(); });
-  source.onerror = () => { source.close(); setTimeout(refresh, 800); };
-}
+<nav class="tabbar" aria-label="Primary">
+  <a href="#/queue" data-nav="queue"><span data-icon="inbox"></span>Queue</a>
+  <a href="#/queue" data-nav="pipeline" data-run-link="live"><span data-icon="pipeline"></span>Pipeline</a>
+  <a href="#/queue" data-nav="shortlist" data-run-link="review"><span data-icon="shortlist"></span>Shortlist</a>
+  <a href="#/policy" data-nav="policy"><span data-icon="policy"></span>Policy</a>
+</nav>
 
-$("start").onclick = async () => {
-  $("log").innerHTML = ""; lastEvent = 0; $("apperr").textContent = ""; $("invites").innerHTML = "";
-  const res = await api("/api/runs", {method: "POST", body: JSON.stringify({
-    manuscript_id: $("ms").value, policy_overrides: {coauthor_window_years: Number($("years").value)}})});
-  runId = res.run_id; $("runline").textContent = `Run ${runId}`; $("status").textContent = "· running";
-  follow();
-};
-
-function evidence(r) {
-  return r.hits.map(h => `<div><b>${esc(h.rule_id)}</b> ${esc(h.message)}` +
-    h.evidence.slice(0, 2).map(e => `<div class="ev">${esc(e.text)}${e.doi ? " · " + esc(e.doi) : ""}</div>`).join("") + `</div>`).join("");
-}
-
-async function refresh() {
-  if (!runId) return;
-  const v = await api(`/api/runs/${runId}`);
-  $("status").textContent = `· ${v.status}`;
-  $("warnings").innerHTML = v.warnings.map(w => `<div class="err">${esc(w)}</div>`).join("") + (v.error ? `<div class="err">${esc(v.error)}</div>` : "");
-  if (!v.shortlist.length && !Object.keys(v.reports).length) return;
-  $("empty").classList.add("hidden"); $("body").classList.remove("hidden");
-  const reps = v.reports, cats = v.categories;
-  $("shortlist").innerHTML = v.shortlist.map(s => `<tr><td><input type="checkbox" class="pick" value="${esc(s.author_id)}"></td>
-    <td>${s.rank}</td><td>${esc(s.name)}<div class="ev">${esc(s.author_id)} · ${(v.candidates[s.author_id]?.sources || []).join(", ")}</div></td>
-    <td>${s.score.toFixed(3)}<div class="ev">exp ${s.expertise.toFixed(2)} · avail ${s.availability.toFixed(2)}</div></td><td>${esc(s.reason)}</td></tr>`).join("")
-    || `<tr><td colspan="5" class="muted">No clear candidates.</td></tr>`;
-  const judge = [...(cats.needs_judgment || []), ...(cats.unverified || [])];
-  $("judgment").innerHTML = judge.map(id => { const r = reps[id]; const ok = !id.startsWith("unresolved:");
-    return `<tr><td>${ok ? `<input type="checkbox" class="pick" value="${esc(id)}">` : ""}</td><td>${esc(r.candidate_name)}<div class="ev">${esc(id)}</div></td>
-    <td><span class="pill ${r.verdict}">${r.verdict}</span></td><td>${evidence(r)}</td>
-    <td>${ok ? `<input type="checkbox" class="ovr" value="${esc(id)}">` : ""}</td></tr>`; }).join("") || `<tr><td colspan="5" class="muted">None.</td></tr>`;
-  $("conflicts").innerHTML = (cats.conflicts || []).map(id => { const r = reps[id];
-    return `<tr><td>${esc(r.candidate_name)}<div class="ev">${esc(id)}</div></td><td><span class="pill CONFLICT">CONFLICT</span></td><td>${evidence(r)}</td></tr>`; }).join("")
-    || `<tr><td colspan="3" class="muted">None found.</td></tr>`;
-  $("overloaded").innerHTML = (cats.overloaded || []).map(id => `<tr><td>${esc(reps[id].candidate_name)}</td><td>${reps[id].active_reviews}</td></tr>`).join("")
-    || `<tr><td colspan="2" class="muted">None.</td></tr>`;
-  $("approve").disabled = v.status !== "awaiting_approval";
-  $("invites").innerHTML = v.invitations.length ? `<h3>Invitations</h3>` + v.invitations.map(i =>
-    `<div>${esc(i.reviewer_id)} · ${esc(i.status)} · ${esc(i.invitation_id)}</div>`).join("") : "";
-  if (v.send_errors.length) $("invites").innerHTML += v.send_errors.map(e => `<div class="err">${esc(e.reviewer_id)}: ${esc(e.error)}</div>`).join("");
-  loadReport();
-}
-
-$("approve").onclick = async () => {
-  $("apperr").textContent = "";
-  const ids = [...document.querySelectorAll(".pick:checked")].map(x => x.value);
-  const overrides = [...document.querySelectorAll(".ovr:checked")].map(x => x.value);
-  if (!ids.length) { $("apperr").textContent = "Tick at least one reviewer first."; return; }
-  try {
-    await api(`/api/runs/${runId}/approve`, {method: "POST", body: JSON.stringify({reviewer_ids: ids, override_ids: overrides, editor: "dashboard-editor"})});
-    $("approve").disabled = true; follow();
-  } catch (e) { $("apperr").textContent = e.message; }
-};
-
-async function loadReport() {
-  const r = await api(`/api/runs/${runId}/report`); const t = r.totals;
-  $("reportcard").classList.remove("hidden");
-  $("stats").innerHTML = [["Tool calls", t.tool_calls], ["Retries", t.tool_retries], ["LLM tokens", t.input_tokens + t.output_tokens],
-    ["Cost (USD)", "$" + t.cost_usd]].map(([k, v]) => `<div class="stat">${k}<b>${v}</b></div>`).join("");
-  $("tools").innerHTML = r.per_tool.map(x => `<tr><td>${esc(x.server)}</td><td>${esc(x.tool)}</td><td>${x.calls}</td><td>${x.avg_latency_ms}</td><td>${x.retries}</td><td>${x.failures}</td></tr>`).join("");
-  $("llm").innerHTML = r.per_agent_llm.map(x => `<tr><td>${esc(x.agent)}</td><td>${esc(x.provider)}</td><td>${x.input_tokens}/${x.output_tokens}</td><td>${x.cost_usd}</td></tr>`).join("");
-}
-loadManuscripts();
-</script>
+<div id="overlay-root"></div>
+<div id="live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<noscript><p class="noscript">ReviewGuard needs JavaScript enabled.</p></noscript>
 </body>
 </html>
