@@ -1,8 +1,9 @@
 // Reviewer dossier: rendered inside a side panel (full screen on mobile) over the Review page.
 import { MIN_JUSTIFICATION } from "../constants.js";
+import { OUTCOME, REPLY, chip } from "../recon.js";
 import { justOk, needsOverride, selection } from "../selection.js";
 import {
-  RULES, VERDICT_ICON, avatar, fmtScore, html, icon, overloadBadge, plural, ruleChip, verdictBadge,
+  RULES, VERDICT_ICON, avatar, enc, fmtScore, html, icon, overloadBadge, plural, ruleChip, verdictBadge,
 } from "../util.js";
 
 const KIND_ICON = { paper: "file", institution: "building", bridge: "users", email: "mail", data: "info", identity: "id" };
@@ -14,6 +15,40 @@ export function evidenceList(hit, { max = 99 } = {}) {
       ${e.year ? html` <span class="mono body-sm muted">(${e.year})</span>` : ""}
       ${e.doi ? html` <a class="doi" href="https://doi.org/${e.doi}" target="_blank" rel="noopener noreferrer">DOI ${e.doi}${icon("external")}</a>` : ""}</span>
     </div>`)}${ev.length > max ? html`<span class="body-sm muted">+${ev.length - max} more</span>` : ""}`;
+}
+
+// Declaration reconciliation of one reviewer (shared with the Invitations page).
+export function reconciliationHtml(rec, { maxEvidence = 3, showStatus = true } = {}) {
+  const when = rec.compared_with === "recheck"
+    ? html`Re-checked on current data: ${verdictBadge(rec.verdict)}${rec.verdict_at_invitation && rec.verdict_at_invitation !== rec.verdict
+      ? html` <span class="body-sm">(was ${rec.verdict_at_invitation} at invitation)</span>` : ""}`
+    : html`Compared with the conflict report from invitation time: ${verdictBadge(rec.verdict)}`;
+  return html`<div class="stack-sm">
+    <div class="row">${showStatus ? chip(REPLY, rec.status) : ""}<span class="body-sm row" style="gap:6px">${when}</span></div>
+    ${(rec.warnings || []).map((w) => html`<div class="banner warn">${icon("triangle")}<p class="wrap-any">${w}</p></div>`)}
+    ${rec.items.length ? html`<ul class="decl-list">${rec.items.map((it) => html`<li class="decl o-${it.outcome}">
+        <div class="row">${chip(OUTCOME, it.outcome)}${it.outcome === "confirmed" || it.outcome === "undeclared"
+          ? it.rule_ids.map((r) => ruleChip(r, it.outcome === "undeclared" ? it.severity : undefined))
+          : it.rule_ids.length ? html`<span class="body-sm muted">Looked for by ${it.rule_ids.join(", ")}</span>` : ""}</div>
+        <p class="body-sm">${it.message}</p>
+        ${it.declared?.note ? html`<p class="body-sm muted wrap-any">Reviewer's note: “${it.declared.note}”</p>` : ""}
+        ${it.evidence?.length ? html`<div class="stack-xs">${evidenceList({ evidence: it.evidence }, { max: maxEvidence })}</div>` : ""}
+      </li>`)}</ul>`
+      : html`<p class="body-sm">Nothing declared, and our data found no relationship with the manuscript authors.</p>`}
+  </div>`;
+}
+
+// What the conflict check could see for this reviewer: counts from the checks, never a confidence score.
+export function coverageHtml(cov) {
+  if (!cov) return "";
+  const parts = [];
+  if (cov.missing_data.length) parts.push(html`<li><strong>Missing data:</strong> ${cov.missing_data.map((c) => html`<span class="nowrap">${c.rule_id}</span> (${c.summary.replace(/^Skipped: /, "")})`).reduce((a, b) => html`${a}; ${b}`)}</li>`);
+  if (cov.unchecked_authors.length) parts.push(html`<li><strong>Not checked against:</strong> ${cov.unchecked_authors.join(", ")} (manuscript author not identified)</li>`);
+  if (cov.disabled_by_policy.length) parts.push(html`<li class="muted">Disabled by policy: ${cov.disabled_by_policy.join(", ")}</li>`);
+  if (cov.not_applicable.length) parts.push(html`<li class="muted">Not applicable: ${cov.not_applicable.join(", ")}</li>`);
+  return html`<div class="coverage ${cov.complete ? "complete" : "partial"}">
+    <p class="body-sm">${icon(cov.complete ? "checkCircle" : "question")}<strong>${cov.ran} of ${cov.applicable}</strong> applicable checks ran${cov.complete ? ": nothing was missing." : "."}</p>
+    ${parts.length ? html`<ul class="body-sm">${parts}</ul>` : ""}</div>`;
 }
 
 function heroText(rep) {
@@ -135,9 +170,17 @@ export function dossierHtml(d, view) {
     </dl>
   </section>
 
+  ${d.reconciliation || d.invitation ? html`<section class="card stack-sm" aria-labelledby="d-decl">
+    <h3 id="d-decl" class="section-title">${icon("id")}Declaration vs evidence</h3>
+    ${d.reconciliation ? reconciliationHtml(d.reconciliation)
+      : html`<p class="body-sm">Invited. When the reviewer replies, their competing-interest declaration is compared with what
+        our data shows. <a href="#/runs/${enc(rid)}/invitations">Replies are checked on the Invitations page</a>.</p>`}
+  </section>` : ""}
+
   <section class="card stack-sm" aria-labelledby="d-matrix">
     <div class="card-head" style="margin:0"><h3 id="d-matrix" class="section-title">${icon("shortlist")}Verification matrix (R1–R8)</h3>
       <span class="chip">${rep.checks.filter((c) => c.status === "pass").length} of ${rep.checks.length} passed</span></div>
+    ${coverageHtml(d.coverage)}
     ${rep.checks.length ? html`<ul class="matrix">${rep.checks.map((c) => checkRow(c, rep))}</ul>`
       : html`<p class="muted">This report predates per-rule checks.</p>`}
   </section>

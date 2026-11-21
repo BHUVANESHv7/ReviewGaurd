@@ -47,6 +47,10 @@ export const api = {
   trace: (id) => request("GET", `/api/runs/${enc(id)}/trace`),
   candidate: (rid, cid) => request("GET", `/api/runs/${enc(rid)}/candidates/${enc(cid)}`),
   audit: (limit = 100) => request("GET", `/api/audit?limit=${limit}`),
+  replies: (id) => request("GET", `/api/runs/${enc(id)}/responses`),
+  recordReply: (id, body) => request("POST", `/api/runs/${enc(id)}/responses`, body),
+  reconcile: (id, editor) => request("POST", `/api/runs/${enc(id)}/reconcile${editor ? `?editor=${enc(editor)}` : ""}`, {}),
+  coverage: () => request("GET", "/api/coverage"),
 };
 
 // Pydantic error loc -> dotted key, e.g. ["authors", 0, "name"] -> "authors.0.name"

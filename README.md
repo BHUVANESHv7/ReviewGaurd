@@ -73,11 +73,11 @@ SVG, so the app works offline. Avatars are initials, never photos.
 | `#/manuscripts/{id}` | Abstract, authors, suggested reviewers, per-run policy controls (3-, 5- or N-year window, sent as `policy_overrides`), previous runs |
 | `#/runs/{id}` | Live pipeline over SSE (reconnects with `?after=`): 8-step stepper with durations, topic chips with their provider, widen and injection banners, verdict counters, vetting ledger, execution telemetry. Moves to Review at the approval gate. A failed run shows the step it stopped at and a Resume button |
 | `#/runs/{id}/review` | Shortlist matrix; Recommended (score split into expertise and availability, reason, matched papers, load); Needs judgement (each override needs a written justification); Clear but overloaded; Hard conflicts (locked); sticky approval bar; a confirmation dialog that lists exactly who gets emailed |
-| `#/runs/{id}/candidates/{cid}` | Reviewer dossier (side panel on desktop, full screen on mobile): verdict, profile, matched papers with similarity, evidence with DOI links, an 8-row verification matrix (pass / hit / skipped), override decision |
-| `#/runs/{id}/invitations` | Created vs already sent ("no duplicate email was sent"), send errors, approval record |
+| `#/runs/{id}/candidates/{cid}` | Reviewer dossier (side panel on desktop, full screen on mobile): verdict, profile, matched papers with similarity, evidence with DOI links, an 8-row verification matrix (pass / hit / skipped) with coverage (how many applicable checks ran, and what was missing), declaration vs evidence once the reviewer has replied, override decision |
+| `#/runs/{id}/invitations` | Created vs already sent ("no duplicate email was sent"), send errors, approval record; replies: record a reply with the declared competing interests, **Check replies** re-checks accepting reviewers on current data and shows each declaration as consistent / needs attention / data gap |
 | `#/runs/{id}/report` | Totals, an SVG chart of time per step, tool table (calls, latency, retries, failures), LLM table (tokens, cost), event timeline |
 | `#/policy` | Every Policy field with plain-English help (writes `config/policy.yaml`, audited) |
-| `#/audit` | Approvals with override justifications, invitation batches, policy changes |
+| `#/audit` | Data coverage from reviewer declarations (declared relationships our data confirmed, blind spots), then approvals with override justifications, invitation batches, reviewer replies, declaration checks, policy changes |
 
 Layouts: desktop (≥ 1025 px) has a sidebar and a 12-column grid with two-pane screens; tablet has an icon rail and
 6 columns; mobile (< 768 px) has a bottom tab bar and a sticky action bar. Accessibility: semantic landmarks, a skip
@@ -114,16 +114,20 @@ directly keep working. Justifications are stored in the run's approval state and
 
 `python -m scripts.ui_screenshots` runs the whole flow at 1440×900 and 390×844 against fresh databases. It goes
 queue → MS-001 → 3-year run → live pipeline → review → dossier → override a FLAG with a justification → approve →
-invitations → report → audit → policy, then MS-001 with a 5-year window, MS-007 (unresolved author: empty
+invitations → check replies (the demo inbox delivers scripted ones; the overridden R3 reviewer declared nothing, so it
+needs attention) → record a reply by hand (a co-authorship our data lacks: a data gap) → dossier with declaration and
+coverage → report → audit with data coverage → policy, then MS-001 with a 5-year window, MS-007 (unresolved author: empty
 shortlist with an explanation), MS-008 (injection banner), and a run started with `RG_CRASH_BEFORE=rank_candidates`
 that is then resumed. It fails on any console error, page error or horizontal overflow. Add `--out <dir>` to check
 the UI without overwriting the committed screenshots.
 
 | | |
 |---|---|
-| ![Queue](design/screenshots/desktop-01-queue.png) | ![Failed run with Resume](design/screenshots/desktop-19-failed-run.png) |
+| ![Queue](design/screenshots/desktop-01-queue.png) | ![Failed run with Resume](design/screenshots/desktop-25-failed-run.png) |
 | ![Review](design/screenshots/desktop-09-review-selected.png) | ![Dossier](design/screenshots/desktop-08-dossier-matrix-override.png) |
-| ![Confirm](design/screenshots/desktop-10-approve-confirm.png) | ![Report](design/screenshots/desktop-12-report.png) |
+| ![Confirm](design/screenshots/desktop-10-approve-confirm.png) | ![Report](design/screenshots/desktop-17-report.png) |
+| ![Replies checked](design/screenshots/desktop-14-replies-recorded.png) | ![Declaration vs evidence](design/screenshots/desktop-15-dossier-declaration.png) |
+| ![Data coverage](design/screenshots/desktop-19-audit-full.png) | ![Record a reply](design/screenshots/desktop-13-reply-form.png) |
 
 Mobile: ![Queue](design/screenshots/mobile-01-queue.png) ![Review](design/screenshots/mobile-09-review-selected.png)
 ![Dossier](design/screenshots/mobile-08-dossier-matrix-override.png)

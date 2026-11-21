@@ -577,3 +577,27 @@ table.data tr.bad td { background: #fff8f7; }
   table.cards td[data-label]::before { content: attr(data-label); display: block; font: 600 10px/14px var(--font-mono); letter-spacing: .05em; text-transform: uppercase; color: var(--slate); }
 }
 @media (min-width: 768px) { .show-mobile { display: none !important; } }
+
+/* ---------------------------------------------- declarations & coverage -- */
+.decl-list { list-style: none; display: flex; flex-direction: column; gap: var(--s-sm); }
+.decl { border: 1px solid var(--line); border-left: 3px solid var(--line-strong); border-radius: 0 var(--r) var(--r) 0; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.decl.o-confirmed { border-left-color: var(--clear); }
+.decl.o-undeclared { border-left-color: var(--conflict); background: var(--conflict-bg); }
+.decl.o-data_gap { border-left-color: var(--unverified); background: var(--unverified-bg); }
+.decl .ev { font-size: 13px; line-height: 19px; color: var(--ink-2); overflow-wrap: anywhere; }
+.decl .ev .icon, .coverage .icon { width: 14px; height: 14px; }
+.coverage { border-radius: var(--r); padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.coverage.complete { background: var(--clear-bg); }
+.coverage.partial { background: var(--unverified-bg); }
+.coverage p { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.coverage ul { list-style: none; display: flex; flex-direction: column; gap: 2px; padding-left: 20px; overflow-wrap: anywhere; }
+.reply-form { border: 1px solid var(--line); border-radius: var(--r); padding: 12px; background: var(--surface-low); display: flex; flex-direction: column; gap: var(--s-md); }
+.decl-item { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) 90px auto; gap: var(--s-sm); align-items: end; }
+.decl-item .note { grid-column: 1 / -1; }
+.blind-list { list-style: none; display: flex; flex-direction: column; gap: var(--s-sm); }
+@media (max-width: 720px) {
+  .decl-item { grid-template-columns: minmax(0, 1fr) auto; }
+  .decl-item > .field { grid-column: 1 / -1; }
+  .decl-item > .field:has([data-f="year"]) { grid-column: 1; }
+  .tiles.tiles-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

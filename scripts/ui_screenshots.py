@@ -11,6 +11,7 @@ horizontal page overflow makes the script exit non-zero.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import socket
@@ -30,7 +31,7 @@ from data.generate_sample import build  # noqa: E402
 
 OUT = ROOT / "design" / "screenshots"
 VIEWPORTS = {"desktop": (1440, 900), "mobile": (390, 844)}
-JUSTIFICATION = "Shared co-authors are from a large consortium paper; no direct collaboration."
+JUSTIFICATION = "Left that institution two years ago and has had no joint projects with the authors since."
 # Full-page captures: let fixed chrome flow with the page so it is not painted mid-page.
 FULLPAGE_CSS = """.shell{position:relative}.sidebar{position:absolute;bottom:auto;min-height:100%}
 .tabbar,.approve-bar{position:static!important}.topbar{position:static!important}"""
@@ -150,13 +151,16 @@ def main_flow(s: Shooter, base: str) -> None:
     s.shot("review")
     s.shot("review-full", full=True)
 
-    # Pick the top two recommended reviewers
+    # Pick the top three recommended reviewers
     picks = page.locator("section[aria-labelledby=h-rec] input[data-pick]")
-    picks.nth(0).check()
-    picks.nth(1).check()
+    for i in range(min(3, picks.count())):
+        picks.nth(i).check()
 
-    # Open the dossier of the first FLAG candidate and override it with a justification
-    flag_card = page.locator("#needs-judgement article").filter(has=page.locator(".badge.v-FLAG")).first
+    # Open the dossier of the planted R3 (past shared institution) FLAG and override it with a justification.
+    # Its scripted reply declares nothing, so checking replies later shows an undeclared link.
+    gt = json.loads((ROOT / "data" / "ground_truth.json").read_text(encoding="utf-8"))
+    r3 = next(c for c, lab in gt["MS-001"]["labels"].items() if lab["case"] == "R3_past_inst")
+    flag_card = page.locator("#needs-judgement article").filter(has=page.locator(f"a[href$='/candidates/{r3}']")).first
     flag_card.locator("a.btn-text").click()
     page.wait_for_selector(".panel .verdict-hero")
     s.shot("dossier")
@@ -180,6 +184,36 @@ def main_flow(s: Shooter, base: str) -> None:
     page.wait_for_selector("text=Invitation created", timeout=60_000)
     s.shot("invitations", full=True)
 
+    # Replies: the demo inbox delivers scripted replies; check them against current data
+    page.locator("[data-reconcile]").click()
+    page.wait_for_selector("[data-reconcile]:not([disabled])", timeout=60_000)
+    page.wait_for_selector("[data-reply] .chip")
+    s.shot("replies-checked", full=True)
+    # Record a reply by hand for a reviewer who has not answered, with a declared co-authorship
+    if page.locator("[data-reply-open]").count():
+        page.locator("[data-reply-open]").first.click()
+        form = page.locator("[data-reply-form]:visible").first
+        form.locator("[data-f=type]").select_option("coauthorship")
+        form.locator("[data-f=author_name]").select_option(index=1)
+        form.locator("[data-f=year]").fill("2025")
+        form.locator("[data-f=note]").fill("Joint workshop paper, accepted last month")
+        form.scroll_into_view_if_needed()
+        s.shot("reply-form")
+        form.locator("button[type=submit]").click()
+        page.wait_for_selector("text=Reply not checked yet")
+        page.locator("[data-reconcile]").click()
+        page.wait_for_selector("[data-reconcile]:not([disabled])", timeout=60_000)
+        page.wait_for_selector("text=Reply not checked yet", state="detached")
+    s.shot("replies-recorded", full=True)
+    # Dossier of a reviewer whose declaration was checked
+    page.locator(f"[data-reply='{r3}'] a.btn-text").click()
+    page.wait_for_selector(".panel #d-decl")
+    page.locator(".panel #d-decl").evaluate("el => el.scrollIntoView({block: 'start'})")
+    s.shot("dossier-declaration")
+    page.locator(".panel .coverage").evaluate("el => el.scrollIntoView({block: 'center'})")
+    s.shot("dossier-coverage")
+    page.locator(".panel-head [data-panel-close]").click()
+
     page.goto(f"{base}/#/runs/{rid}/report")
     page.wait_for_selector(".chart")
     s.shot("report", full=True)
@@ -189,7 +223,10 @@ def main_flow(s: Shooter, base: str) -> None:
     # The override and its justification must be visible on the Audit trail screen.
     page.wait_for_selector("text=1 override:")
     page.get_by_text(JUSTIFICATION, exact=False).first.wait_for()
+    page.wait_for_selector("#h-cov")
+    page.wait_for_selector("text=Declarations checked")
     s.shot("audit")
+    s.shot("audit-full", full=True)
 
     page.goto(base + "/#/policy")
     page.wait_for_selector("#policy-form")
