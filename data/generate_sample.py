@@ -15,7 +15,6 @@ import json
 import random
 import sys
 import time
-import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -24,6 +23,7 @@ sys.path.insert(0, str(ROOT))
 
 from app.config import get_settings  # noqa: E402
 from app.db import closing_conn, init_db  # noqa: E402
+from app.text import name_key  # noqa: E402,F401  (re-exported for ingest_openalex and authors-mcp)
 
 SEED = 42
 YEAR = 2026
@@ -111,11 +111,6 @@ MS_INSTITUTIONS = [
     ("Marlow Institute", "GB", "marlow.ac.uk"), ("Aurora University", "FI", "aurora.fi"),
     ("Tidewater University", "US", "tidewater.edu"), ("Sierra Institute", "MX", "sierra.mx"),
 ]
-
-
-def name_key(name: str) -> str:
-    s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
-    return " ".join(s.replace(".", " ").replace("-", " ").split())
 
 
 @dataclass

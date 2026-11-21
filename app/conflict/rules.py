@@ -76,7 +76,8 @@ def r1_coauthorship(c: CandidateData, ms: ManuscriptContext, p: Policy) -> list[
         if link.coauthor_id in names and link.year >= since and (link.work_id, link.coauthor_id) not in seen:
             seen.add((link.work_id, link.coauthor_id))
             ev.append(Evidence(kind="paper", text=f"Co-authored with {names[link.coauthor_id]}: \"{link.title}\"",
-                               doi=link.doi, year=link.year, ref_id=link.work_id))
+                               doi=link.doi, year=link.year, ref_id=link.work_id,
+                               with_author_id=link.coauthor_id, with_author_name=names[link.coauthor_id]))
     if not ev:
         return []
     return [RuleHit(rule_id="R1", verdict=Verdict.CONFLICT,
@@ -92,7 +93,8 @@ def r2_same_institution(c: CandidateData, ms: ManuscriptContext) -> list[RuleHit
         for a in _current(au.affiliations):
             if a.institution_id in cand_now:
                 ev.append(Evidence(kind="institution", text=f"Both currently at {a.name} (with {au.name})",
-                                   ref_id=a.ror_id or a.institution_id))
+                                   ref_id=a.ror_id or a.institution_id,
+                                   with_author_id=au.author_id, with_author_name=au.name))
     if not ev:
         return []
     return [RuleHit(rule_id="R2", verdict=Verdict.CONFLICT, message="Same current institution as a manuscript author",
@@ -117,7 +119,8 @@ def r3_past_institution(c: CandidateData, ms: ManuscriptContext, p: Policy) -> l
                 if start <= end and end >= cutoff:
                     ev.append(Evidence(kind="institution", year=end,
                                        text=f"Overlapped with {au.name} at {ca.name} ({start}-{end})",
-                                       ref_id=ca.ror_id or ca.institution_id))
+                                       ref_id=ca.ror_id or ca.institution_id,
+                                       with_author_id=au.author_id, with_author_name=au.name))
     if not ev:
         return []
     return [RuleHit(rule_id="R3", verdict=Verdict.FLAG,
@@ -134,7 +137,8 @@ def r4_second_degree(c: CandidateData, ms: ManuscriptContext, p: Policy) -> list
         shared = (set(cand_co) & au.coauthor_ids) - ms.author_ids - {c.candidate_id}
         if len(shared) >= p.second_degree_min_shared:
             ev = [Evidence(kind="bridge", text=f"{cand_co[b]} co-authored with both the candidate and {au.name}",
-                           ref_id=b) for b in sorted(shared)]
+                           ref_id=b, with_author_id=au.author_id, with_author_name=au.name)
+                  for b in sorted(shared)]
             hits.append(RuleHit(rule_id="R4", verdict=Verdict.FLAG,
                                 message=f"Shares {len(shared)} recent co-authors with {au.name}", evidence=ev))
     return hits

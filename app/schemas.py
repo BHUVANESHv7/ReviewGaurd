@@ -4,7 +4,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 # ---------------------------------------------------------------- policy ----
@@ -51,6 +51,9 @@ class Evidence(BaseModel):
     doi: str | None = None
     year: int | None = None
     ref_id: str | None = None
+    # The manuscript author this evidence links the candidate to (R1-R4). Used to reconcile declarations.
+    with_author_id: str | None = None
+    with_author_name: str | None = None
 
 
 class RuleHit(BaseModel):
@@ -270,6 +273,77 @@ class ApproveRequest(BaseModel):
                 errs.append({"loc": ["justifications", oid], "type": "justification_required",
                              "msg": f"Override of {oid} needs a justification of at least {min_len} characters"})
         return errs
+
+
+# ------------------------------------------------- reviewer declarations ----
+class DeclarationType(str, Enum):
+    """What a reviewer can declare. Only the first two are visible in publication data (see DETECTABLE_BY)."""
+    COAUTHORSHIP = "coauthorship"
+    INSTITUTION = "institution"
+    ADVISOR_STUDENT = "advisor_student"
+    FAMILY = "family"
+    PERSONAL = "personal"
+    FINANCIAL = "financial"
+    OTHER = "other"
+
+
+# Declaration type -> the rules that look for the same relationship in our data.
+DETECTABLE_BY: dict[DeclarationType, tuple[str, ...]] = {
+    DeclarationType.COAUTHORSHIP: ("R1", "R4"),
+    DeclarationType.INSTITUTION: ("R2", "R3"),
+}
+
+
+class DeclaredItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    type: DeclarationType
+    author_name: str | None = Field(None, max_length=200)  # which manuscript author; None = not specified
+    year: int | None = Field(None, ge=1900, le=2100)        # most recent year of the relationship, if given
+    note: str = Field("", max_length=1000)
+
+
+class Declaration(BaseModel):
+    """A reviewer's competing-interest declaration, given when they reply to an invitation."""
+    model_config = ConfigDict(extra="forbid")
+    reviewer_id: str = Field(..., min_length=1, max_length=200)
+    none_declared: bool = False
+    items: list[DeclaredItem] = Field(default_factory=list, max_length=20)
+
+    @model_validator(mode="after")
+    def _items_or_none(self) -> "Declaration":
+        if self.none_declared and self.items:
+            raise ValueError("none_declared is true but items were given")
+        if not self.none_declared and not self.items:
+            raise ValueError("declare at least one item, or set none_declared")
+        return self
+
+
+class ReconcileOutcome(str, Enum):
+    CONFIRMED = "confirmed"        # declared, and our data shows the same relationship
+    UNDECLARED = "undeclared"      # our data shows it, the reviewer did not declare it
+    DATA_GAP = "data_gap"          # declared, publication data should show it, but our checks did not
+    OUTSIDE_DATA = "outside_data"  # declared, and publication data cannot show it (advisor, family, funding...)
+    OUTSIDE_POLICY = "outside_policy"  # declared, but older than the policy window, so the rules do not look for it
+
+
+class ReconciledItem(BaseModel):
+    outcome: ReconcileOutcome
+    message: str
+    declared: DeclaredItem | None = None
+    rule_ids: list[str] = Field(default_factory=list)      # detecting rules involved
+    evidence: list[Evidence] = Field(default_factory=list)
+    severity: Verdict | None = None                        # for UNDECLARED: strictest verdict of those hits
+    gap_reason: Literal["not_found", "check_skipped"] | None = None  # for DATA_GAP
+
+
+class Reconciliation(BaseModel):
+    reviewer_id: str
+    reviewer_name: str
+    verdict: Verdict                  # verdict of the report the declaration was compared with
+    status: Literal["consistent", "needs_attention", "data_gap"]
+    items: list[ReconciledItem] = Field(default_factory=list)
+    counts: dict[str, int] = Field(default_factory=dict)
+    warnings: list[str] = Field(default_factory=list)
 
 
 ConflictReport.model_rebuild()
