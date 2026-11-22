@@ -12,6 +12,12 @@ institution_window_years: 3
 
 # R4: candidate and an author share >= N co-authors inside the R1 window -> FLAG
 second_degree_enabled: true
+
+# Manuscript authors: when no exact ORCID / email / name lookup finds an author, try a record with another
+# form of the name ("M. Okafor" for "Maya Okafor"), used only if it is the only one and is confirmed by
+# co-authorship or email domain. Off by default: it removes most UNVERIFIED caused by unidentified authors,
+# but that caution also hides some misses caused by split author records (see README).
+identify_authors_by_name_form: false
 second_degree_min_shared: 2
 
 # R7: author-suggested reviewers using these domains get checked -> FLAG

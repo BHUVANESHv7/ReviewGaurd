@@ -366,7 +366,8 @@ CATEGORIES = ["correct", "safe_imprecise", "downgraded", "upgraded", "unsafe_mis
               "imprecise"]
 
 
-def eval_realistic(tmp: Path, limit: int | None = None, seed: int = REALISTIC_SEED, parallel: int = 1) -> dict:
+def eval_realistic(tmp: Path, limit: int | None = None, seed: int = REALISTIC_SEED, parallel: int = 1,
+                   policy: dict | None = None) -> dict:
     """Run every manuscript at 3 and 5 years and score it against the oracle. `parallel` runs that many
     manuscripts at once (per-run seconds are then measured from each run's own events)."""
     from app.config import get_settings
@@ -410,7 +411,7 @@ def eval_realistic(tmp: Path, limit: int | None = None, seed: int = REALISTIC_SE
         store = Store(get_settings().db_path)
         jm = JobManager(store)
         mids = sorted(gt["manuscripts"])[:limit]
-        rids = {mid: jm.create_run(mid, {"coauthor_window_years": years}) for mid in mids}
+        rids = {mid: jm.create_run(mid, {**(policy or {}), "coauthor_window_years": years}) for mid in mids}
 
         async def run_all() -> None:
             await asyncio.gather(*(jm.execute(rids[mid]) for mid in mids))
@@ -680,6 +681,8 @@ def main() -> None:
     ap.add_argument("--label", help="realistic: save a summary as reports/realistic_runs/<label>.json and update "
                                     "reports/evaluation_realistic_steps.md (the full report is not rewritten)")
     ap.add_argument("--compare", help="realistic: label of an earlier run to print a before/after table against")
+    ap.add_argument("--policy", action="append", default=[], metavar="KEY=VALUE",
+                    help="realistic: policy override for every run, e.g. identify_authors_by_name_form=true")
     args = ap.parse_args()
     if args.dataset == "realistic":
         return main_realistic(args)
@@ -699,6 +702,18 @@ def main() -> None:
     print(to_markdown(results))
 
 
+def parse_policy(items: list[str]) -> dict:
+    """["key=true", "k2=3"] -> {"key": True, "k2": 3}; values are read as JSON when possible."""
+    out = {}
+    for item in items:
+        k, _, v = item.partition("=")
+        try:
+            out[k.strip()] = json.loads(v)
+        except json.JSONDecodeError:
+            out[k.strip()] = v
+    return out
+
+
 def main_realistic(args) -> None:
     seeds = [int(x) for x in str(args.seeds).split(",") if x.strip()]
     if args.label:
@@ -706,10 +721,11 @@ def main_realistic(args) -> None:
         runs_dir.mkdir(parents=True, exist_ok=True)
         path = runs_dir / f"{args.label}.json"
         saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else             {"label": args.label, "created": time.time(), "parallel": args.parallel, "seeds": {}}  # re-runs merge seeds
+        saved["policy"] = parse_policy(args.policy)
         for seed in seeds:
             t0 = time.time()
             r = eval_realistic(Path(tempfile.mkdtemp(prefix=f"rg-eval-real-{seed}-")), seed=seed,
-                               parallel=args.parallel)
+                               parallel=args.parallel, policy=parse_policy(args.policy))
             saved["seeds"][str(seed)] = {**realistic_summary(r), "eval_seconds": round(time.time() - t0, 1)}
             print(f"seed {seed}: {json.dumps(saved['seeds'][str(seed)])}", flush=True)
             path.write_text(json.dumps(saved, indent=2), encoding="utf-8", newline="\n")  # saved after each seed

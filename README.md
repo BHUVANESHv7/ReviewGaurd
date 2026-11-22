@@ -317,7 +317,7 @@ Each change was evaluated on seeds 42 (development) and 7 and 99 (held out) with
 | Baseline | 5,602 | 22 (37) | 3 (19) | 90 (147) | 1,440 (1,177) | 20 (17) | 30 | 14 |
 | 1. Unidentified author also lifts FLAG to UNVERIFIED | 5,602 | 22 (37) | 0 (1) | 273 (490) | 1,442 (1,180) | 18 (14) | 30 | 14 |
 | 5. Broader injection detection (4/5 -> 5/5 on every seed) | 5,602 | 22 (37) | 0 (1) | 273 (490) | 1,443 (1,181) | 18 (14) | 30 | 14 |
-| 3. Confirmed name-form author matching | 4,793 | 26 (40) | 0 (1) | 52 (110) | 352 (290) | 18 (15) | 2 | 14 |
+| 3. Confirmed name-form author matching (setting on) | 4,793 | 26 (40) | 0 (1) | 52 (110) | 352 (290) | 18 (15) | 2 | 14 |
 
 - **Step 1** removed the understated conflicts (a true CONFLICT shown as FLAG) at the cost of more UNVERIFIED.
 - **Step 5** changes warnings only; one seed-7 search changed because detected text is stripped before topic
@@ -328,7 +328,10 @@ Each change was evaluated on seeds 42 (development) and 7 and 99 (held out) with
   wrongly. **But unsafe misses rose** from 0.39% to 0.54% (3 y) and 0.66% to 0.83% (5 y): +1 on seed 42, +3/+2 on
   seed 99, none on seed 7. The misses already existed (split profiles, an off-by-one year) and were hidden by
   the rule that clears nobody while an author is unidentified. This breaks the "no rise in unsafe misses"
-  ground rule; record linkage (planned step 2) targets exactly these cases.
+  ground rule; record linkage (planned step 2) targets exactly these cases. **Step 3 is therefore opt-in**:
+  policy `identify_authors_by_name_form` (Policy page: "Identify authors by another form of their name") is
+  `false` by default, which gives the step-5 numbers. Evaluate it with
+  `--policy identify_authors_by_name_form=true`.
 
 ## Evaluation (`reports/evaluation.md`)
 

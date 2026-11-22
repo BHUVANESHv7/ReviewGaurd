@@ -1,4 +1,5 @@
-"""Step 3: identifying a manuscript author whose record shows another form of the name, only when confirmed."""
+"""Step 3: identifying a manuscript author whose record shows another form of the name, only when confirmed.
+Opt-in (policy identify_authors_by_name_form, off by default)."""
 import json
 import sqlite3
 
@@ -7,6 +8,8 @@ from app.schemas import FindAuthorsResult
 from app.text import name_forms_compatible, name_key
 from tests.test_mcp import go
 from tests.test_workflow import run_to_gate
+
+ON = {"identify_authors_by_name_form": True}
 
 
 def test_name_forms_compatible():
@@ -63,7 +66,7 @@ def test_author_shown_with_initials_is_identified_when_confirmed(env, ground_tru
     aid, name, dom = _first_author(ground_truth)
     _show_initials(aid, name)
     _give_author("MS-001", 0, f"not.on.record@{dom}")  # exact email fails; its domain is the author's institution
-    store, _, rid, v = run_to_gate(env, "MS-001")
+    store, _, rid, v = run_to_gate(env, "MS-001", ON)
     state = json.loads(store.one("SELECT state FROM runs WHERE id=?", (rid,))["state"])
     ids = {a["author_id"] for a in state["ms_context"]["authors"]}
     assert aid in ids
@@ -75,7 +78,17 @@ def test_ambiguous_name_form_stays_unidentified(env, ground_truth):
     aid, name, dom = _first_author(ground_truth)
     _show_initials(aid, name, extra_twin="A9999")
     _give_author("MS-001", 0, f"not.on.record@{dom}")
-    _, _, _, v = run_to_gate(env, "MS-001")
+    _, _, _, v = run_to_gate(env, "MS-001", ON)
     w = [x for x in v["warnings"] if name in x]
     assert w and "not found in the author database" in w[0] and "2 records have a compatible name form" in w[0]
     assert all(r["verdict"] != "CLEAR" for r in v["reports"].values())  # unidentified author: nobody is cleared
+
+
+def test_off_by_default_the_author_stays_unidentified(env, ground_truth):
+    aid, name, dom = _first_author(ground_truth)
+    _show_initials(aid, name)
+    _give_author("MS-001", 0, f"not.on.record@{dom}")
+    _, _, _, v = run_to_gate(env, "MS-001")
+    assert v["policy"]["identify_authors_by_name_form"] is False
+    assert any("not found in the author database" in w and name in w for w in v["warnings"])
+    assert not any("identified as" in w for w in v["warnings"])

@@ -88,7 +88,8 @@ async def resolve_manuscript_authors(ctx: RunContext, manuscript: dict) -> tuple
         for m in found.matches:
             authors.append(await _author_context(ctx, m.author_id, m.name, since))
     for a in pending:  # after the exact pass, so other identified authors can confirm a name-form match
-        m, why = await _identify_by_name_variant(ctx, a, authors)
+        m, why = (await _identify_by_name_variant(ctx, a, authors)
+                  if ctx.policy.identify_authors_by_name_form else (None, ""))
         if m is None:
             unresolved.append(a["name"])
             warnings.append(f"Manuscript author '{a['name']}' not found in the author database"

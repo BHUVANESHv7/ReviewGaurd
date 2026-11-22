@@ -10,6 +10,7 @@ Each row is one labelled run of `python -m scripts.evaluate --dataset realistic 
 | 1 unidentified author lifts FLAG | 8 | 0 | 72 | 325 | 3 | 1352 | 0/270 | 6 | 2 | 4/5 | 0 |
 | 5 broader injection detection | 8 | 0 | 72 | 325 | 3 | 1352 | 0/270 | 6 | 2 | 5/5 | 0 |
 | 3 confirmed name-form author matching | 9 | 0 | 20 | 88 | 3 | 1460 | 0/300 | 0 | 2 | 5/5 | 0 |
+| 3b name-form matching off by default | 8 | 0 | 72 | 325 | 3 | 1352 | 0/270 | 6 | 2 | 5/5 | 0 |
 
 ## Seed 42, 5y window (1760 candidates)
 
@@ -19,6 +20,7 @@ Each row is one labelled run of `python -m scripts.evaluate --dataset realistic 
 | 1 unidentified author lifts FLAG | 11 | 0 | 116 | 272 | 2 | 1359 | 3/268 | 6 | 2 | 4/5 | 0 |
 | 5 broader injection detection | 11 | 0 | 116 | 272 | 2 | 1359 | 3/268 | 6 | 2 | 5/5 | 0 |
 | 3 confirmed name-form author matching | 12 | 0 | 33 | 75 | 2 | 1458 | 3/298 | 0 | 2 | 5/5 | 0 |
+| 3b name-form matching off by default | 11 | 0 | 116 | 272 | 2 | 1359 | 3/268 | 6 | 2 | 5/5 | 0 |
 
 ## Seed 7, 3y window (1840 candidates)
 

@@ -17,6 +17,9 @@ class Policy(BaseModel):
     institution_window_years: int = Field(3, ge=0, le=10)        # R3
     second_degree_min_shared: int = Field(2, ge=1, le=10)        # R4
     second_degree_enabled: bool = True
+    # Identify a manuscript author whose record shows another form of their name (e.g. "M. Okafor") when the
+    # match is unique and confirmed. Off by default: see README, "Rule improvements".
+    identify_authors_by_name_form: bool = False
     free_mail_domains: list[str] = Field(default_factory=lambda: [
         "gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "163.com", "qq.com", "proton.me"])
     max_active_reviews: int = Field(3, ge=1, le=20)              # R8

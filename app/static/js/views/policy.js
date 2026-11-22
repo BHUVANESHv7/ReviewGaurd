@@ -16,6 +16,8 @@ const SECTIONS = [
       "FLAG a candidate who shares several recent co-authors with a manuscript author (an indirect tie)."],
     ["second_degree_min_shared", "R4 · Minimum shared co-authors", "number",
       "How many recent co-authors (inside the R1 window) must be shared before R4 flags.", { min: 1, max: 10 }],
+    ["identify_authors_by_name_form", "Identify authors by another form of their name", "bool",
+      "If no exact lookup finds a manuscript author, use a record with another form of the name (“M. Okafor” for “Maya Okafor”) when it is the only one and is confirmed by co-authorship or email domain. Off by default: fewer UNVERIFIED verdicts, but that caution also hides some misses caused by split author records."],
     ["free_mail_domains", "R7 · Free-mail domains", "list",
       "Author-suggested reviewers given with one of these domains are FLAGged, because a free-mail address cannot prove identity. One domain per line."],
     ["max_active_reviews", "R8 · Review limit", "number",
