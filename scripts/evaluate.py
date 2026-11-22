@@ -712,7 +712,7 @@ def main_realistic(args) -> None:
                                parallel=args.parallel)
             saved["seeds"][str(seed)] = {**realistic_summary(r), "eval_seconds": round(time.time() - t0, 1)}
             print(f"seed {seed}: {json.dumps(saved['seeds'][str(seed)])}", flush=True)
-        (runs_dir / f"{args.label}.json").write_text(json.dumps(saved, indent=2), encoding="utf-8", newline="\n")
+            path.write_text(json.dumps(saved, indent=2), encoding="utf-8", newline="\n")  # saved after each seed
         runs = sorted((json.loads(f.read_text(encoding="utf-8")) for f in runs_dir.glob("*.json")),
                       key=lambda r: r["created"])
         md = steps_markdown(runs)
