@@ -19,12 +19,58 @@ from app.schemas import (
 )
 
 
+async def _author_context(ctx: RunContext, author_id: str, name: str, since: int) -> AuthorContext:
+    affs, cos = await asyncio.gather(
+        ctx.toolbox.call("get_affiliations", {"author_id": author_id}, AffiliationsResult, agent="conflict_checker"),
+        ctx.toolbox.call("get_coauthors", {"author_id": author_id, "since_year": since}, CoauthorsResult,
+                         agent="conflict_checker"))
+    return AuthorContext(author_id=author_id, name=name, affiliations=affs.affiliations,
+                         coauthor_ids={l.coauthor_id for l in cos.links},
+                         coauthor_names={l.coauthor_id: l.coauthor_name for l in cos.links})
+
+
+async def _identify_by_name_variant(ctx: RunContext, a: dict, known: list[AuthorContext]) -> tuple[object, str]:
+    """Second chance for an author no exact lookup found: a record with a different form of the name
+    ("M. Okafor" for "Maya Okafor"), accepted only if it is the only one and something independent confirms it:
+    it co-authored with another identified author of this manuscript, or the given email's domain is one of its
+    institutions. A wrong identification would hide that author's conflicts, so anything less stays unidentified.
+    Returns (record or None, explanation)."""
+    if not a.get("name"):
+        return None, ""
+    found = await ctx.toolbox.call("find_name_variants", {"name": a["name"]}, FindAuthorsResult,
+                                   agent="conflict_checker")
+    ids = {k.author_id for k in known}
+    cands = [m for m in found.matches if m.author_id not in ids]
+    if not cands:
+        return None, ""
+    if len(cands) > 1:
+        return None, f"{len(cands)} records have a compatible name form, so none was used"
+    m = cands[0]
+    links = await ctx.toolbox.call("get_coauthors", {"author_id": m.author_id, "since_year": 1900}, CoauthorsResult,
+                                   agent="conflict_checker")
+    linked = {l.coauthor_id for l in links.links}
+    shared = [k for k in known if k.author_id in linked]
+    if shared:
+        return m, f"co-authorship with {shared[0].name}"
+    if a.get("email") and "@" in a["email"]:
+        domain = a["email"].rsplit("@", 1)[-1].lower()
+        affs = await ctx.toolbox.call("get_affiliations", {"author_id": m.author_id}, AffiliationsResult,
+                                      agent="conflict_checker")
+        domains = {x.email_domain.lower() for x in affs.affiliations if x.email_domain}
+        if m.email and "@" in m.email:
+            domains.add(m.email.rsplit("@", 1)[-1].lower())
+        if domain in domains:
+            return m, f"the email domain {domain}"
+    return None, f"record {m.author_id} ({m.name}) has a compatible name form but nothing confirmed it"
+
+
 async def resolve_manuscript_authors(ctx: RunContext, manuscript: dict) -> tuple[ManuscriptContext, list[str]]:
     year = manuscript["submitted_year"]
     since = year - ctx.policy.coauthor_window_years
     authors: list[AuthorContext] = []
     unresolved: list[str] = []
     warnings: list[str] = []
+    pending: list[dict] = []
     for a in manuscript["authors"]:
         found = None
         for key in ("orcid", "email", "name"):
@@ -34,21 +80,23 @@ async def resolve_manuscript_authors(ctx: RunContext, manuscript: dict) -> tuple
                     found = r
                     break
         if not found:
-            unresolved.append(a["name"])
-            warnings.append(f"Manuscript author '{a['name']}' not found in the author database")
+            pending.append(a)
             continue
         if len(found.matches) > 1:
             warnings.append(f"Manuscript author '{a['name']}' matches {len(found.matches)} records by "
                             f"{found.matched_on}; checking conflicts against all of them")
         for m in found.matches:
-            affs, cos = await asyncio.gather(
-                ctx.toolbox.call("get_affiliations", {"author_id": m.author_id}, AffiliationsResult,
-                                 agent="conflict_checker"),
-                ctx.toolbox.call("get_coauthors", {"author_id": m.author_id, "since_year": since}, CoauthorsResult,
-                                 agent="conflict_checker"))
-            authors.append(AuthorContext(author_id=m.author_id, name=m.name, affiliations=affs.affiliations,
-                                         coauthor_ids={l.coauthor_id for l in cos.links},
-                                         coauthor_names={l.coauthor_id: l.coauthor_name for l in cos.links}))
+            authors.append(await _author_context(ctx, m.author_id, m.name, since))
+    for a in pending:  # after the exact pass, so other identified authors can confirm a name-form match
+        m, why = await _identify_by_name_variant(ctx, a, authors)
+        if m is None:
+            unresolved.append(a["name"])
+            warnings.append(f"Manuscript author '{a['name']}' not found in the author database"
+                            + (f" ({why})" if why else ""))
+            continue
+        warnings.append(f"Manuscript author '{a['name']}' identified as {m.name} ({m.author_id}) from a different "
+                        f"form of the name, confirmed by {why}")
+        authors.append(await _author_context(ctx, m.author_id, m.name, since))
     for w in warnings:
         ctx.tracer.emit("warning", "conflict_checker", message=w)
     return ManuscriptContext(submitted_year=year, authors=authors, unresolved_authors=unresolved), warnings

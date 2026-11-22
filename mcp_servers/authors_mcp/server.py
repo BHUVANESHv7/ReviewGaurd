@@ -25,7 +25,7 @@ from app.schemas import (  # noqa: E402
     AffiliationsResult, Affiliation, AuthorRecord, CoauthorLink, CoauthorsResult, ExpertHit,
     FindAuthorsResult, MatchedWork, SearchExpertsResult,
 )
-from data.generate_sample import name_key  # noqa: E402
+from app.text import name_forms_compatible, name_key  # noqa: E402
 from mcp_servers.faults import inject  # noqa: E402
 
 logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
@@ -105,6 +105,29 @@ def find_authors(name: str | None = None, email: str | None = None, orcid: str |
                 if rows:
                     return FindAuthorsResult(matched_on=field, matches=[_record(conn, r) for r in rows])
         return FindAuthorsResult(matched_on=None, matches=[])
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def find_name_variants(name: str) -> FindAuthorsResult:
+    """Author records whose name is a different form of `name`: initials ("M. Okafor"), another word order.
+    Use only after exact lookups failed, and confirm a match with independent evidence before trusting it."""
+    inject("find_name_variants")
+    key = name_key(name or "")
+    if not key:
+        raise ToolError("INVALID: give a name")
+    conn = _db()
+    try:
+        seen, matches = set(), []
+        for tok in {t for t in key.split() if len(t) > 1}:
+            for r in conn.execute("SELECT * FROM authors WHERE name_key LIKE ? OR name_key LIKE ?",
+                                  (f"% {tok}", f"{tok} %")):
+                if r["id"] not in seen and name_forms_compatible(name, r["name"]):
+                    seen.add(r["id"])
+                    matches.append(_record(conn, r))
+        return FindAuthorsResult(matched_on="name_variant" if matches else None,
+                                 matches=sorted(matches, key=lambda m: m.author_id))
     finally:
         conn.close()
 

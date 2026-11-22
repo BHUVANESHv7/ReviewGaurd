@@ -26,3 +26,20 @@ def name_key(name: str) -> str:
     """Accent-, case- and punctuation-insensitive form of a person's name ("José M. Ruiz" -> "jose m ruiz")."""
     s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
     return " ".join(s.replace(".", " ").replace("-", " ").split())
+
+
+def name_forms_compatible(a: str, b: str) -> bool:
+    """Could these be the same person's name written differently? True for the same words in another order
+    ("Okafor Maya") and for the same family name with compatible given names or initials ("M. Okafor",
+    "M. A. Okafor" ~ "Maya Okafor"). Accents, case, dots and hyphens are ignored (see name_key)."""
+    ka, kb = name_key(a).split(), name_key(b).split()
+    if not ka or not kb:
+        return False
+    if sorted(ka) == sorted(kb):
+        return True
+    if ka[-1] != kb[-1] or len(ka) < 2 or len(kb) < 2:
+        return False
+    for x, y in zip(ka[:-1], kb[:-1]):
+        if not (x == y or (len(x) == 1 and y.startswith(x)) or (len(y) == 1 and x.startswith(y))):
+            return False
+    return True
