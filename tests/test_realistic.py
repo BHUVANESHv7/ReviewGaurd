@@ -261,3 +261,10 @@ def test_index_cache_reuses_and_rebuilds(env):
     c = cached_index(conn, cache)
     assert c is not b and "changed" in {w["title"] for w in c.works.values()}
     conn.close()
+
+
+def test_oracle_reason_for_a_wrong_year_on_a_bridging_paper():
+    # g's paper with y (2024) is shown as 2022: only one recent shared co-author is visible at 3 years
+    l = labels(3, obs_change=lambda o: o["wrong_year"].update({"W6": 2022}))
+    assert l["R-g"]["expected"] == "FLAG" and "wrong_year" in l["R-g"]["reasons"]
+    assert "wrong_year" not in labels(3)["R-g"]["reasons"]

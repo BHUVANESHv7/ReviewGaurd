@@ -113,15 +113,18 @@ def _hits(world: World, authors: list[str], suggestions: list[dict], year: int, 
             for a in authors:
                 ca = set(world.co(a, since, year, consortium)) - A
                 shared: dict[str, set[str]] = defaultdict(set)
+                co_a = world.co(a, since, year, consortium)
                 for b in ca:
                     for q in world.co(b, since, year, consortium):
                         if q not in A:
                             shared[q].add(b)
                 for q, bridges in shared.items():
                     if len(bridges) >= policy["second_degree_min_shared"]:
-                        h = hits[q].setdefault("R4" + tag, {"with": [], "bridges": []})
+                        h = hits[q].setdefault("R4" + tag, {"with": [], "bridges": [], "papers": []})
                         h["with"].append(a)
                         h["bridges"] += sorted(bridges)
+                        for b in bridges:  # the papers that make each bridge: author-bridge and bridge-candidate
+                            h["papers"] += co_a[b] + world.co(b, since, year, consortium)[q]
     for a in authors:
         mine = world.persons[a]["career"]
         for inst, s1, e1 in mine:
@@ -208,6 +211,8 @@ def _reasons(rules: dict, q: str, rid: str, ms: dict, obs: dict, year: int, wind
             out.add("split_profile_author")
         if any(b in split for b in rules["R4"]["bridges"]):
             out.add("split_profile_bridge")  # the shared co-author's papers are spread over two records
+        if any(w in obs["wrong_year"] and obs["wrong_year"][w] < since for w in rules["R4"].get("papers", [])):
+            out.add("wrong_year")  # a bridging paper's shown year falls outside the window
     for rule in ("R2", "R3"):
         if rule not in rules:
             continue
