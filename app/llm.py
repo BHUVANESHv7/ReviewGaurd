@@ -18,6 +18,7 @@ import random
 import re
 import time
 from typing import Awaitable, Callable, TypeVar
+from urllib.parse import urlparse
 
 import requests
 from pydantic import BaseModel, ValidationError
@@ -94,12 +95,19 @@ class GeminiProvider(Provider):
         return await asyncio.to_thread(_post)
 
 
+def provider_name(base_url: str) -> str:
+    """Name shown in traces and the cost report for an OpenAI-compatible endpoint."""
+    host = (urlparse(base_url).hostname or "").lower()
+    return "groq" if host == "api.groq.com" else "openai"
+
+
 class OpenAIProvider(Provider):
     name = "openai"
 
     def __init__(self, api_key: str, model: str, base_url: str):
         super().__init__()
         self.api_key, self.model, self.base_url = api_key, model, base_url.rstrip("/")
+        self.name = provider_name(self.base_url)
 
     async def complete(self, system: str, user: str, timeout: float) -> Completion:
         body = {"model": self.model, "temperature": 0.2, "response_format": {"type": "json_object"},
@@ -110,10 +118,10 @@ class OpenAIProvider(Provider):
                 r = requests.post(f"{self.base_url}/chat/completions", json=body, timeout=timeout,
                                   headers={"Authorization": f"Bearer {self.api_key}"})
             except requests.Timeout as e:
-                raise ProviderError(f"openai timeout: {e}", transient=True) from e
+                raise ProviderError(f"{self.name} timeout: {e}", transient=True) from e
             except requests.RequestException as e:
-                raise ProviderError(f"openai network error: {e}", transient=True) from e
-            _raise_for(r, "openai")
+                raise ProviderError(f"{self.name} network error: {e}", transient=True) from e
+            _raise_for(r, self.name)
             data = r.json()
             text = data["choices"][0]["message"]["content"] or ""
             usage = data.get("usage", {})

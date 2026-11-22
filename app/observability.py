@@ -18,6 +18,9 @@ from app.db import Store
 PRICES: dict[str, tuple[float, float]] = {
     "gemini-2.5-flash": (0.30, 2.50),
     "gpt-4o-mini": (0.15, 0.60),
+    # Groq (OpenAI-compatible: RG_OPENAI_BASE_URL=https://api.groq.com/openai/v1)
+    "openai/gpt-oss-120b": (0.15, 0.60),
+    "openai/gpt-oss-20b": (0.075, 0.30),
     "offline-heuristic": (0.0, 0.0),
 }
 

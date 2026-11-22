@@ -102,3 +102,39 @@ def test_ranker_ignores_unknown_ids(env, text):
     from app.schemas import RankerReasons
     out = RankerReasons.model_validate_json(text)
     assert "ZZZ" in out.reasons  # model keeps it, ranker only reads ids it ranked (see test_workflow)
+
+
+def test_groq_endpoint_is_named_groq_and_priced(env, monkeypatch):
+    """An OpenAI-compatible provider pointed at api.groq.com is reported as 'groq', with Groq's prices."""
+    import app.llm as llm
+    from app.llm import OpenAIProvider, provider_name
+    from app.observability import estimate_cost
+
+    assert provider_name("https://api.groq.com/openai/v1") == "groq"
+    assert provider_name("https://api.openai.com/v1") == "openai"
+    assert provider_name("http://localhost:11434/v1") == "openai"
+    assert estimate_cost("openai/gpt-oss-120b", 1_000_000, 1_000_000) == 0.75
+    assert estimate_cost("openai/gpt-oss-20b", 1_000_000, 1_000_000) == 0.375
+
+    sent = {}
+
+    class Resp:
+        status_code = 200
+        text = ""
+
+        def json(self):
+            return {"choices": [{"message": {"content": GOOD}}],
+                    "usage": {"prompt_tokens": 2_000, "completion_tokens": 500}}
+
+    def fake_post(url, json, timeout, headers):
+        sent["url"], sent["model"] = url, json["model"]
+        return Resp()
+
+    monkeypatch.setattr(llm.requests, "post", fake_post)
+    p = OpenAIProvider("test-key", "openai/gpt-oss-120b", "https://api.groq.com/openai/v1")
+    c, store = client(env, p)
+    out, provider = run(c)
+    assert provider == "groq" and sent["url"] == "https://api.groq.com/openai/v1/chat/completions"
+    row = store.one("SELECT * FROM llm_calls")
+    assert row["provider"] == "groq" and row["model"] == "openai/gpt-oss-120b"
+    assert row["cost_usd"] == round(2_000 / 1e6 * 0.15 + 500 / 1e6 * 0.60, 8)

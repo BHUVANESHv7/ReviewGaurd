@@ -59,6 +59,19 @@ OPENAI_API_KEY=...                              # tried second; any OpenAI-compa
 RG_OPENAI_BASE_URL=http://localhost:11434/v1    # e.g. Ollama, with RG_OPENAI_MODEL=llama3.1
 ```
 
+**Using Groq.** Groq's API is OpenAI-compatible, so it runs through the OpenAI provider. Leave `GEMINI_API_KEY`
+empty (Gemini is otherwise tried first) and set:
+
+```bash
+OPENAI_API_KEY=gsk_...                              # your Groq key (console.groq.com)
+RG_OPENAI_BASE_URL=https://api.groq.com/openai/v1
+RG_OPENAI_MODEL=openai/gpt-oss-120b                 # or openai/gpt-oss-20b (cheaper)
+```
+
+Traces and the cost report then show the provider as `groq`. Costs use the estimates in `app/observability.py`
+(gpt-oss-120b: $0.15 / $0.60, gpt-oss-20b: $0.075 / $0.30 per 1M input / output tokens); check Groq's current
+pricing.
+
 `app/config.py` loads `.env` on import; variables already set in the shell take precedence, and empty values fall
 back to the defaults. Every other setting (paths, timeouts, limits, demo fault injection) is listed in
 `.env.example`. Tests and `scripts/ui_screenshots.py` ignore `.env`, so they stay offline and deterministic.
