@@ -386,6 +386,9 @@ def eval_realistic(tmp: Path, limit: int | None = None, seed: int = REALISTIC_SE
     os.environ["RG_OUTBOX_DIR"] = str(tmp / "outbox")  # so every run can share one database
     os.environ["RG_INDEX_CACHE"] = "1"                 # authors-mcp reuses the expertise index between runs
     os.environ["RG_MAX_CONCURRENT_RUNS"] = str(parallel)
+    # Harness setting, not app behaviour: with many runs at once a server's first search (loading the index)
+    # can exceed the app's 5 s tool timeout, which would fail runs for reasons unrelated to what is measured.
+    os.environ["RG_TOOL_TIMEOUT"] = "30"
     from mcp_servers.authors_mcp.expertise import cached_index
     conn = connect(db)  # build the index once, before parallel runs (servers then only load it)
     try:
@@ -643,7 +646,7 @@ STEP_COLUMNS = [("unsafe_miss", "Unsafe miss"), ("downgraded", "Downgraded"), ("
                 ("cautious", "Cautious"), ("false_alarm", "False alarm"), ("exact", "Exact"),
                 ("shortlist_problematic", "Shortlist problematic"), ("authors_unresolved_names", "Authors unresolved"),
                 ("authors_wrong_person_records", "Wrong-person author records"),
-                ("injection_detected", "Injection detected")]
+                ("injection_detected", "Injection detected"), ("runs_not_at_gate", "Runs failed")]
 
 
 def steps_markdown(runs: list[dict]) -> str:
@@ -701,7 +704,8 @@ def main_realistic(args) -> None:
     if args.label:
         runs_dir = ROOT / "reports" / "realistic_runs"
         runs_dir.mkdir(parents=True, exist_ok=True)
-        saved = {"label": args.label, "created": time.time(), "parallel": args.parallel, "seeds": {}}
+        path = runs_dir / f"{args.label}.json"
+        saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else             {"label": args.label, "created": time.time(), "parallel": args.parallel, "seeds": {}}  # re-runs merge seeds
         for seed in seeds:
             t0 = time.time()
             r = eval_realistic(Path(tempfile.mkdtemp(prefix=f"rg-eval-real-{seed}-")), seed=seed,
