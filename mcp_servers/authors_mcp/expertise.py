@@ -12,11 +12,15 @@ make the author relevant (explainability for the editor).
 """
 from __future__ import annotations
 
+import hashlib
 import math
+import os
+import pickle
 import re
 import sqlite3
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
@@ -144,3 +148,33 @@ class ExpertiseIndex:
             out.append({"work_id": w["work_id"], "title": w["title"], "year": w["year"],
                         "score": round(float(sims[int(j)]), 4)})
         return out
+
+
+def content_signature(conn: sqlite3.Connection) -> str:
+    """Hash of everything the index is built from (works, authorships, author names)."""
+    h = hashlib.sha256()
+    for sql in ("SELECT id, year, title, abstract FROM works ORDER BY id",
+                "SELECT work_id, author_id FROM authorships ORDER BY work_id, author_id",
+                "SELECT id, name FROM authors ORDER BY id"):
+        for row in conn.execute(sql):
+            h.update(repr(tuple(row)).encode())
+    return h.hexdigest()
+
+
+def cached_index(conn: sqlite3.Connection, cache: Path) -> ExpertiseIndex:
+    """Load the index from `cache` if it was built from the same content; otherwise build and save it."""
+    sig = content_signature(conn)
+    if cache.exists():
+        try:
+            with cache.open("rb") as f:
+                cached_sig, idx = pickle.load(f)
+            if cached_sig == sig:
+                return idx
+        except Exception:  # noqa: BLE001 - a broken cache is rebuilt
+            pass
+    idx = ExpertiseIndex(conn)
+    tmp = cache.with_suffix(f".{os.getpid()}.tmp")
+    with tmp.open("wb") as f:
+        pickle.dump((sig, idx), f, protocol=pickle.HIGHEST_PROTOCOL)
+    os.replace(tmp, cache)  # atomic: parallel servers never read half a file
+    return idx

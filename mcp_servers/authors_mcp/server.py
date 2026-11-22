@@ -7,6 +7,7 @@ NOT_FOUND:/INVALID:/PERMANENT: (do not retry).
 from __future__ import annotations
 
 import logging
+import os
 import sqlite3
 import sys
 import threading
@@ -43,14 +44,20 @@ def _db() -> sqlite3.Connection:
 
 
 def _get_index():
-    """Build the expertise index on first use. Lookups (vetting, re-checks) never pay for scikit-learn."""
+    """Build the expertise index on first use. Lookups (vetting, re-checks) never pay for scikit-learn.
+
+    With RG_INDEX_CACHE=1 the index is saved next to the database and reused while the indexed content is
+    unchanged (the evaluation uses this; each run starts its own server process)."""
     global _index
     with _index_lock:
         if _index is None:
-            from mcp_servers.authors_mcp.expertise import ExpertiseIndex
+            from mcp_servers.authors_mcp.expertise import ExpertiseIndex, cached_index
             conn = _db()
             try:
-                _index = ExpertiseIndex(conn)
+                if os.environ.get("RG_INDEX_CACHE") == "1":
+                    _index = cached_index(conn, Path(str(get_settings().db_path) + ".expertise-index.pkl"))
+                else:
+                    _index = ExpertiseIndex(conn)
             finally:
                 conn.close()
         return _index

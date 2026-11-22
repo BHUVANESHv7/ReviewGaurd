@@ -366,7 +366,9 @@ CATEGORIES = ["correct", "safe_imprecise", "downgraded", "upgraded", "unsafe_mis
               "imprecise"]
 
 
-def eval_realistic(tmp: Path, limit: int | None = None) -> dict:
+def eval_realistic(tmp: Path, limit: int | None = None, seed: int = REALISTIC_SEED, parallel: int = 1) -> dict:
+    """Run every manuscript at 3 and 5 years and score it against the oracle. `parallel` runs that many
+    manuscripts at once (per-run seconds are then measured from each run's own events)."""
     from app.config import get_settings
     from app.db import Store, connect
     from app.jobs import JobManager, run_view
@@ -376,12 +378,20 @@ def eval_realistic(tmp: Path, limit: int | None = None) -> dict:
 
     db, gtp = tmp / "realistic.db", tmp / "realistic.json"
     t0 = time.time()
-    realistic.build(db, gtp, seed=REALISTIC_SEED, authors=REALISTIC_AUTHORS)
+    realistic.build(db, gtp, seed=seed, authors=REALISTIC_AUTHORS)
     gen_seconds = round(time.time() - t0, 1)
     gt = json.loads(gtp.read_text(encoding="utf-8"))
     rp = gt["record_person"]
     os.environ["RG_DB_PATH"] = str(db)          # runs stop at the approval gate and never change scholarly data,
     os.environ["RG_OUTBOX_DIR"] = str(tmp / "outbox")  # so every run can share one database
+    os.environ["RG_INDEX_CACHE"] = "1"                 # authors-mcp reuses the expertise index between runs
+    os.environ["RG_MAX_CONCURRENT_RUNS"] = str(parallel)
+    from mcp_servers.authors_mcp.expertise import cached_index
+    conn = connect(db)  # build the index once, before parallel runs (servers then only load it)
+    try:
+        cached_index(conn, Path(str(db) + ".expertise-index.pkl"))
+    finally:
+        conn.close()
 
     out: dict = {"dataset": {**gt["stats"], "generation_seconds": gen_seconds, "seed": gt["seed"],
                              "noise_counts": gt["noise_counts"], "noise_rates": gt["noise_rates"]}}
@@ -393,16 +403,33 @@ def eval_realistic(tmp: Path, limit: int | None = None) -> dict:
         consortium = Counter()
         base_bad = rg_bad = base_n = rg_n = base_bad_nc = rg_bad_nc = 0
         seconds, statuses, widened, injection = [], Counter(), Counter(), []
+        ident = Counter()
         store = Store(get_settings().db_path)
         jm = JobManager(store)
-        for mid in sorted(gt["manuscripts"])[:limit]:
+        mids = sorted(gt["manuscripts"])[:limit]
+        rids = {mid: jm.create_run(mid, {"coauthor_window_years": years}) for mid in mids}
+
+        async def run_all() -> None:
+            await asyncio.gather(*(jm.execute(rids[mid]) for mid in mids))
+        asyncio.run(run_all())
+        for mid in mids:
             m = gt["manuscripts"][mid]
             labels = m[f"labels@{years}"]
-            t1 = time.time()
-            rid = jm.create_run(mid, {"coauthor_window_years": years})
-            asyncio.run(jm.execute(rid))
-            seconds.append(time.time() - t1)
+            rid = rids[mid]
+            ev = store.query("SELECT ts, type, data FROM events WHERE run_id=? ORDER BY id", (rid,))
+            started = next((e["ts"] for e in ev if e["type"] == "status" and '"running"' in e["data"]), ev[0]["ts"])
+            seconds.append(ev[-1]["ts"] - started)
             v = run_view(store, rid)
+            # author identification: which true authors the system resolved, and any record of someone else
+            ctx = json.loads(store.one("SELECT state FROM runs WHERE id=?", (rid,))["state"]).get("ms_context", {})
+            resolved = [a["author_id"] for a in ctx.get("authors", [])]
+            true = set(m["authors"])
+            found = {rp.get(r) for r in resolved}
+            ident["authors"] += len(true)
+            ident["identified"] += len(true & found)
+            ident["wrong_person_records"] += sum(1 for r in resolved if rp.get(r) not in true)
+            ident["unresolved_names"] += len(ctx.get("unresolved_authors", []))
+            ident["manuscripts_with_unresolved_author"] += bool(ctx.get("unresolved_authors"))
             statuses[v["status"]] += 1
             widened[(m["kind"], v["widen_round"] > 0)] += 1
             if m["injection"]:
@@ -469,7 +496,7 @@ def eval_realistic(tmp: Path, limit: int | None = None) -> dict:
             "baseline_top5_problematic_excl_consortium": f"{base_bad_nc}/{base_n}",
             "reviewguard_shortlist_problematic_excl_consortium": f"{rg_bad_nc}/{rg_n}",
             "run_status": dict(statuses), "widened_by_kind": {f"{k}|{w}": n for (k, w), n in sorted(widened.items())},
-            "injection": injection,
+            "injection": injection, "author_identification": dict(ident),
             "seconds_per_manuscript": {"mean": round(sum(seconds) / len(seconds), 2),
                                        "median": round(sorted(seconds)[len(seconds) // 2], 2),
                                        "max": round(max(seconds), 2)},
@@ -595,13 +622,64 @@ def realistic_markdown(r: dict) -> str:
     return "\n".join(L)
 
 
+def realistic_summary(r: dict) -> dict:
+    """The headline numbers of one realistic run, per window (used for before/after comparisons)."""
+    out = {}
+    for k in ("3y", "5y"):
+        v = r[k]
+        c = v["categories"]
+        out[k] = {"candidates": v["candidates_scored"], "exact": c.get("correct", 0),
+                  "unsafe_miss": c.get("unsafe_miss", 0), "safe_imprecise": c.get("safe_imprecise", 0),
+                  "downgraded": c.get("downgraded", 0), "false_alarm": c.get("false_alarm", 0),
+                  "cautious": c.get("cautious", 0), "shortlist_problematic": v["reviewguard_shortlist_problematic"],
+                  "baseline_problematic": v["baseline_top5_problematic"],
+                  "injection_detected": f"{sum(i['detected'] for i in v['injection'])}/{len(v['injection'])}",
+                  "runs_not_at_gate": sum(n for st, n in v["run_status"].items() if st != "awaiting_approval"),
+                  **{f"authors_{a}": n for a, n in v["author_identification"].items()}}
+    return out
+
+
+STEP_COLUMNS = [("unsafe_miss", "Unsafe miss"), ("downgraded", "Downgraded"), ("safe_imprecise", "Safe imprecise"),
+                ("cautious", "Cautious"), ("false_alarm", "False alarm"), ("exact", "Exact"),
+                ("shortlist_problematic", "Shortlist problematic"), ("authors_unresolved_names", "Authors unresolved"),
+                ("authors_wrong_person_records", "Wrong-person author records"),
+                ("injection_detected", "Injection detected")]
+
+
+def steps_markdown(runs: list[dict]) -> str:
+    """Before/after table across labelled runs (reports/realistic_runs/*.json), one block per seed."""
+    seeds = sorted({int(s) for r in runs for s in r["seeds"]}, key=lambda x: (x != 42, x))
+    L = ["# Realistic evaluation: before / after each change", "",
+         "Each row is one labelled run of `python -m scripts.evaluate --dataset realistic --seeds ... --label ...` "
+         "over all 60 manuscripts. Seed 42 is the development seed; 7 and 99 are held out (not used for tuning). "
+         "Counts are candidates, out of the total vetted.", ""]
+    for seed in seeds:
+        for w in ("3y", "5y"):
+            rows = [r for r in runs if str(seed) in r["seeds"]]
+            if not rows:
+                continue
+            n = rows[0]["seeds"][str(seed)][w]["candidates"]
+            L += [f"## Seed {seed}, {w} window ({n} candidates)", "",
+                  "| Run | " + " | ".join(c[1] for c in STEP_COLUMNS) + " |", "|---|" + "---|" * len(STEP_COLUMNS)]
+            for r in rows:
+                s = r["seeds"][str(seed)][w]
+                L.append(f"| {r['label']} | " + " | ".join(str(s.get(c[0], "")) for c in STEP_COLUMNS) + " |")
+            L.append("")
+    return "\n".join(L)
+
+
 def main() -> None:
     import argparse
     ap = argparse.ArgumentParser()
     ap.add_argument("--dataset", choices=["small", "realistic"], default="small")
+    ap.add_argument("--seeds", default=str(REALISTIC_SEED), help="realistic: comma-separated seeds, e.g. 42,7,99")
+    ap.add_argument("--parallel", type=int, default=1, help="realistic: manuscripts run at the same time")
+    ap.add_argument("--label", help="realistic: save a summary as reports/realistic_runs/<label>.json and update "
+                                    "reports/evaluation_realistic_steps.md (the full report is not rewritten)")
+    ap.add_argument("--compare", help="realistic: label of an earlier run to print a before/after table against")
     args = ap.parse_args()
     if args.dataset == "realistic":
-        return main_realistic()
+        return main_realistic(args)
     tmp = Path(tempfile.mkdtemp(prefix="rg-eval-"))
     template = tmp / "template.db"
     build(template)
@@ -618,7 +696,29 @@ def main() -> None:
     print(to_markdown(results))
 
 
-def main_realistic() -> None:
+def main_realistic(args) -> None:
+    seeds = [int(x) for x in str(args.seeds).split(",") if x.strip()]
+    if args.label:
+        runs_dir = ROOT / "reports" / "realistic_runs"
+        runs_dir.mkdir(parents=True, exist_ok=True)
+        saved = {"label": args.label, "created": time.time(), "parallel": args.parallel, "seeds": {}}
+        for seed in seeds:
+            t0 = time.time()
+            r = eval_realistic(Path(tempfile.mkdtemp(prefix=f"rg-eval-real-{seed}-")), seed=seed,
+                               parallel=args.parallel)
+            saved["seeds"][str(seed)] = {**realistic_summary(r), "eval_seconds": round(time.time() - t0, 1)}
+            print(f"seed {seed}: {json.dumps(saved['seeds'][str(seed)])}", flush=True)
+        (runs_dir / f"{args.label}.json").write_text(json.dumps(saved, indent=2), encoding="utf-8", newline="\n")
+        runs = sorted((json.loads(f.read_text(encoding="utf-8")) for f in runs_dir.glob("*.json")),
+                      key=lambda r: r["created"])
+        md = steps_markdown(runs)
+        (ROOT / "reports" / "evaluation_realistic_steps.md").write_text(md, encoding="utf-8", newline="\n")
+        if args.compare:
+            md = steps_markdown([r for r in runs if r["label"] in (args.compare, args.label)])
+        print(md)
+        return
+    if seeds != [REALISTIC_SEED] or args.parallel != 1:
+        raise SystemExit("the full report is for seed 42, run sequentially; use --label for other seeds or --parallel")
     tmp = Path(tempfile.mkdtemp(prefix="rg-eval-real-"))
     t0 = time.time()
     results = eval_realistic(tmp)

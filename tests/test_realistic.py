@@ -242,3 +242,22 @@ def test_author_identity_follows_the_lookup_order():
     assert oracle.author_identity("a", ms, obs) == "author_not_identifiable"
     l = labels(3, obs_change=lambda o: o.update(name_index={"ann author": ["R-z"]}, orcid_index={"0000": ["R-a"]}))
     assert "author_resolved_to_wrong_person" not in l["R-b"]["reasons"]  # the given ORCID still identifies her
+
+
+def test_index_cache_reuses_and_rebuilds(env):
+    from app.config import get_settings
+    from app.db import connect
+    from mcp_servers.authors_mcp.expertise import cached_index
+    db = get_settings().db_path
+    cache = Path(str(db) + ".expertise-index.pkl")
+    conn = connect(db)
+    a = cached_index(conn, cache)
+    assert cache.exists()
+    b = cached_index(conn, cache)
+    q = "graph attention networks molecular property prediction"
+    assert [h.author_id for h in a.search(q, 5)] == [h.author_id for h in b.search(q, 5)]
+    conn.execute("UPDATE works SET title = 'changed' WHERE id = (SELECT MIN(id) FROM works)")
+    conn.commit()
+    c = cached_index(conn, cache)
+    assert c is not b and "changed" in {w["title"] for w in c.works.values()}
+    conn.close()
