@@ -33,19 +33,35 @@ export async function render(ctx) {
   selection.prune(rid, view.reports);
 
   // -------------------------------------------------------------- groups --
-  function groups() {
+  const isSuggested = (r) => (r.sources || []).includes("suggested");
+  const VERDICT_ORDER = { CLEAR: 0, FLAG: 1, UNVERIFIED: 2, CONFLICT: 3 };
+
+  // Every candidate by verdict (the matrix counts these). With `sectioned`, author-suggested reviewers who are not
+  // in the top-N shortlist are taken out of the verdict groups and listed in their own section (`sugg`).
+  function groups(sectioned = false) {
     const reps = view.reports;
     const short = view.shortlist;
     const shortIds = new Set(short.map((s) => s.author_id));
+    const own = (r) => sectioned && isSuggested(r) && !shortIds.has(r.candidate_id);
     const all = Object.values(reps);
+    const rest = all.filter((r) => !own(r));
     return {
       rec: short,
-      judge: all.filter((r) => r.verdict === "FLAG" || r.verdict === "UNVERIFIED")
+      judge: rest.filter((r) => r.verdict === "FLAG" || r.verdict === "UNVERIFIED")
         .sort((a, b) => (a.verdict === b.verdict ? byExpertise(a, b) : a.verdict === "FLAG" ? -1 : 1)),
-      over: all.filter((r) => r.verdict === "CLEAR" && r.overloaded).sort(byExpertise),
-      other: all.filter((r) => r.verdict === "CLEAR" && !r.overloaded && !shortIds.has(r.candidate_id)).sort(byExpertise),
-      conf: all.filter((r) => r.verdict === "CONFLICT").sort(byExpertise),
+      over: rest.filter((r) => r.verdict === "CLEAR" && r.overloaded).sort(byExpertise),
+      other: rest.filter((r) => r.verdict === "CLEAR" && !r.overloaded && !shortIds.has(r.candidate_id)).sort(byExpertise),
+      conf: rest.filter((r) => r.verdict === "CONFLICT").sort(byExpertise),
+      sugg: all.filter(own).sort((a, b) => VERDICT_ORDER[a.verdict] - VERDICT_ORDER[b.verdict] || byExpertise(a, b)),
+      suggShort: short.filter((s) => reps[s.author_id] && isSuggested(reps[s.author_id])),
+      suggAll: all.filter(isSuggested),
     };
+  }
+
+  function suggestedCard(rep) {
+    if (rep.verdict === "CONFLICT") return conflictCard(rep);
+    if (rep.verdict === "CLEAR") return simpleCard(rep, rep.overloaded ? "over" : "other");
+    return judgeCard(rep);
   }
 
   // --------------------------------------------------------------- cards --
@@ -214,7 +230,8 @@ export async function render(ctx) {
   }
 
   function draw() {
-    const g = groups();
+    const g = groups();         // matrix: every candidate by verdict
+    const sec = groups(true);   // sections: author-suggested reviewers in their own
     const p = view.policy;
     const total = Object.keys(view.reports).length;
     const seg = (n, cls) => (n ? html`<span class="${cls}" style="flex:${n}"></span>` : "");
@@ -243,6 +260,7 @@ export async function render(ctx) {
             <li><span class="sw seg-conf"></span>${g.conf.length} Hard conflicts</li>
             ${g.other.length ? html`<li><span class="sw seg-clear"></span>${g.other.length} Other clear</li>` : ""}
           </ul>
+          ${g.suggAll.length ? html`<p class="help">${icon("user")} ${plural(g.suggAll.length, "author-suggested reviewer")} among these, listed in their own section.</p>` : ""}
         </section>
         <section class="card stack-sm">
           <h2 class="section-title">${icon("policy")}Policy for this run</h2>
@@ -264,30 +282,41 @@ export async function render(ctx) {
         <section class="stack-sm" aria-labelledby="h-rec">
           <div class="group-head"><h2 id="h-rec"><span class="sw seg-rec"></span>Recommended</h2>
             <span class="label-sm">${plural(g.rec.length, "reviewer")} · ranked by score</span></div>
-          ${g.rec.length ? g.rec.map(recCard) : emptyShortlistExplanation(g)}
+          ${g.rec.length ? g.rec.map(recCard) : emptyShortlistExplanation(sec)}
         </section>
 
-        ${g.judge.length ? html`<section class="stack-sm" aria-labelledby="h-judge" id="needs-judgement">
+        ${sec.sugg.length || sec.suggShort.length ? html`<section class="stack-sm" aria-labelledby="h-sugg" id="author-suggested">
+          <div class="group-head"><h2 id="h-sugg">${icon("user")}Author-suggested reviewers</h2>
+            <span class="label-sm">${["CLEAR", "FLAG", "UNVERIFIED", "CONFLICT"].map((v) => [v, g.suggAll.filter((r) => r.verdict === v).length])
+              .filter(([, n]) => n).map(([v, n]) => `${n} ${v.toLowerCase()}`).join(" · ")}</span></div>
+          <p class="help">Proposed by the manuscript's authors and vetted like everyone else. Authors may suggest people they know,
+            so check the email rule (R7) and the evidence before inviting.</p>
+          ${sec.suggShort.length ? html`<p class="body-sm muted">${icon("check")} ${sec.suggShort.map((s) => s.name).join(", ")}
+            ${sec.suggShort.length === 1 ? "is" : "are"} in the recommended top ${p.shortlist_size} above.</p>` : ""}
+          ${sec.sugg.map(suggestedCard)}
+        </section>` : ""}
+
+        ${sec.judge.length ? html`<section class="stack-sm" aria-labelledby="h-judge" id="needs-judgement">
           <div class="group-head"><h2 id="h-judge"><span class="sw seg-judge"></span>Needs judgement</h2>
-            <span class="label-sm">${g.judge.filter((r) => r.verdict === "FLAG").length} flag · ${g.judge.filter((r) => r.verdict === "UNVERIFIED").length} unverified</span></div>
-          ${g.judge.map(judgeCard)}
+            <span class="label-sm">${sec.judge.filter((r) => r.verdict === "FLAG").length} flag · ${sec.judge.filter((r) => r.verdict === "UNVERIFIED").length} unverified</span></div>
+          ${sec.judge.map(judgeCard)}
         </section>` : ""}
 
-        ${g.over.length ? html`<section class="stack-sm" aria-labelledby="h-over">
+        ${sec.over.length ? html`<section class="stack-sm" aria-labelledby="h-over">
           <div class="group-head"><h2 id="h-over"><span class="sw seg-over"></span>Clear but overloaded</h2><span class="label-sm">R8 badge, not a verdict</span></div>
-          ${g.over.map((r) => simpleCard(r, "over"))}
+          ${sec.over.map((r) => simpleCard(r, "over"))}
         </section>` : ""}
 
-        ${g.other.length ? html`<details class="disclosure">
-          <summary><span class="section-title">${icon("check")}Other clear candidates (${g.other.length})</span>${icon("chevronDown", "chev")}</summary>
+        ${sec.other.length ? html`<details class="disclosure">
+          <summary><span class="section-title">${icon("check")}Other clear candidates (${sec.other.length})</span>${icon("chevronDown", "chev")}</summary>
           <div class="body stack-sm"><p class="help">CLEAR and under the review limit, but below the top ${p.shortlist_size} by score.</p>
-            ${g.other.map((r) => simpleCard(r, "other"))}</div>
+            ${sec.other.map((r) => simpleCard(r, "other"))}</div>
         </details>` : ""}
 
-        ${g.conf.length ? html`<details class="disclosure">
+        ${sec.conf.length ? html`<details class="disclosure">
           <summary><span class="row"><span class="section-title" style="color:var(--conflict)">${icon("octagonX")}Hard conflicts</span>
-            <span class="chip v-CONFLICT">${g.conf.length} disqualified</span>${icon("lock")}</span>${icon("chevronDown", "chev")}</summary>
-          <div class="body stack-sm">${g.conf.map(conflictCard)}</div>
+            <span class="chip v-CONFLICT">${sec.conf.length} disqualified</span>${icon("lock")}</span>${icon("chevronDown", "chev")}</summary>
+          <div class="body stack-sm">${sec.conf.map(conflictCard)}</div>
         </details>` : ""}
       </div>
     </div>
