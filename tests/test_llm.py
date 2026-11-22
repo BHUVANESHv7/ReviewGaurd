@@ -138,3 +138,69 @@ def test_groq_endpoint_is_named_groq_and_priced(env, monkeypatch):
     row = store.one("SELECT * FROM llm_calls")
     assert row["provider"] == "groq" and row["model"] == "openai/gpt-oss-120b"
     assert row["cost_usd"] == round(2_000 / 1e6 * 0.15 + 500 / 1e6 * 0.60, 8)
+
+
+class _R:
+    def __init__(self, status, headers=None):
+        self.status_code, self.headers, self.text = status, headers or {}, ""
+
+    def json(self):
+        return {"choices": [{"message": {"content": GOOD}}], "usage": {"prompt_tokens": 10, "completion_tokens": 5}}
+
+
+def _groq(monkeypatch, keys, statuses):
+    """An OpenAI-compatible provider with several keys; `statuses` maps key -> HTTP status it gets."""
+    import app.llm as llm
+    used = []
+
+    def fake_post(url, json, timeout, headers):
+        key = headers["Authorization"].removeprefix("Bearer ")
+        used.append(key)
+        return _R(statuses.get(key, 200))
+    monkeypatch.setattr(llm.requests, "post", fake_post)
+    monkeypatch.setattr(llm, "_RINGS", {})  # fresh rotation for each test
+    return llm.OpenAIProvider(keys, "openai/gpt-oss-120b", "https://api.groq.com/openai/v1"), used
+
+
+def test_parse_keys():
+    from app.llm import parse_keys
+    assert parse_keys("gsk_a, gsk_b;gsk_c  gsk_a") == ["gsk_a", "gsk_b", "gsk_c"]
+    assert parse_keys("") == [] and parse_keys(" , ") == []
+
+
+def test_two_keys_are_used_in_turn(env, monkeypatch):
+    p, used = _groq(monkeypatch, "gsk_one,gsk_two", {})
+    c, store = client(env, p)
+    for _ in range(4):
+        assert run(c)[1] == "groq"
+    assert used == ["gsk_one", "gsk_two", "gsk_one", "gsk_two"]
+
+
+def test_rotation_continues_across_runs(env, monkeypatch):
+    """Each run builds its own client and provider; the cycle is shared, so run 2 starts on the next key."""
+    import app.llm as llm
+    p, used = _groq(monkeypatch, "gsk_one,gsk_two", {})
+    run(client(env, p)[0])
+    run(client(env, llm.OpenAIProvider("gsk_one,gsk_two", "openai/gpt-oss-120b",
+                                       "https://api.groq.com/openai/v1"))[0])
+    assert used == ["gsk_one", "gsk_two"]
+
+
+def test_rate_limited_key_is_skipped_in_the_same_call_and_rested(env, monkeypatch):
+    p, used = _groq(monkeypatch, "gsk_one,gsk_two", {"gsk_one": 429})
+    c, store = client(env, p)
+    assert run(c)[1] == "groq"
+    assert used == ["gsk_one", "gsk_two"]  # first key limited -> second key, same call
+    run(c)
+    run(c)
+    assert used[2:] == ["gsk_two", "gsk_two"]  # the limited key rests
+
+
+def test_all_keys_rejected_opens_the_breaker_without_leaking_keys(env, monkeypatch):
+    p, used = _groq(monkeypatch, "gsk_secret1,gsk_secret2", {"gsk_secret1": 401, "gsk_secret2": 401})
+    c, store = client(env, p)
+    out, provider = run(c)
+    assert provider == "offline" and p.disabled_until > 0
+    row = store.one("SELECT * FROM llm_calls WHERE ok=0")
+    assert "key 1/2 rejected" in row["error"] and "key 2/2 rejected" in row["error"]
+    assert "gsk_secret" not in row["error"]

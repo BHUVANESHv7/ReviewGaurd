@@ -9,6 +9,12 @@ Provider chain (built from env): Gemini -> OpenAI-compatible -> offline heuristi
     workflow still completes (the trace marks it as provider "offline").
 Only `requests` is needed; any OpenAI-compatible server (Ollama, Groq, vLLM)
 works via RG_OPENAI_BASE_URL.
+
+Several API keys per provider (comma-separated in GEMINI_API_KEY / OPENAI_API_KEY) are used in turn: each call
+starts with the next key in the cycle. A key that is rate limited (429) rests for its Retry-After time (default
+RATE_LIMIT_REST_S) and a rejected key (401/403) for AUTH_REST_S; the same call then moves straight on to the
+next key. The rotation is shared by every run in the process. Keys never appear in traces or errors, only
+their position ("key 2/3").
 """
 from __future__ import annotations
 
@@ -16,6 +22,7 @@ import asyncio
 import json
 import random
 import re
+import threading
 import time
 from typing import Awaitable, Callable, TypeVar
 from urllib.parse import urlparse
@@ -52,6 +59,85 @@ class Provider:
         raise NotImplementedError
 
 
+RATE_LIMIT_REST_S = 20.0
+AUTH_REST_S = 300.0
+
+
+def parse_keys(value: str) -> list[str]:
+    """'k1, k2;k3' -> ['k1', 'k2', 'k3'] (commas, semicolons or whitespace; duplicates dropped, order kept)."""
+    out: list[str] = []
+    for k in re.split(r"[,;\s]+", value or ""):
+        if k and k not in out:
+            out.append(k)
+    return out
+
+
+class KeyRing:
+    """Round-robin over API keys, with a rest period for keys that were rate limited or rejected."""
+
+    def __init__(self, keys: list[str]):
+        if not keys:
+            raise ValueError("KeyRing needs at least one key")
+        self.keys = list(keys)
+        self._next = 0
+        self._rest_until = [0.0] * len(keys)
+        self._lock = threading.Lock()
+
+    def order(self) -> list[int]:
+        """Key positions to try for one call: the next in turn first, skipping resting keys."""
+        with self._lock:
+            start = self._next
+            self._next = (start + 1) % len(self.keys)
+            now = time.time()
+            return [i for i in ((start + j) % len(self.keys) for j in range(len(self.keys)))
+                    if self._rest_until[i] <= now]
+
+    def rest(self, i: int, seconds: float) -> None:
+        with self._lock:
+            self._rest_until[i] = max(self._rest_until[i], time.time() + seconds)
+
+    def label(self, i: int) -> str:
+        return f"key {i + 1}/{len(self.keys)}"
+
+
+_RINGS: dict[tuple[str, tuple[str, ...]], KeyRing] = {}
+_RINGS_LOCK = threading.Lock()
+
+
+def key_ring(endpoint: str, keys: list[str]) -> KeyRing:
+    """One shared ring per endpoint and key list, so the cycle continues across runs."""
+    with _RINGS_LOCK:
+        return _RINGS.setdefault((endpoint, tuple(keys)), KeyRing(keys))
+
+
+def _retry_after(resp: requests.Response) -> float:
+    try:
+        return max(1.0, float(resp.headers.get("retry-after", "")))
+    except (TypeError, ValueError):
+        return RATE_LIMIT_REST_S
+
+
+def _cycle_keys(ring: KeyRing, provider: str, send: Callable[[str], requests.Response]) -> requests.Response:
+    """Send with each available key in turn until one is not rate limited or rejected."""
+    order = ring.order()
+    if not order:
+        raise ProviderError(f"{provider}: all {len(ring.keys)} keys are resting after rate limits", transient=True)
+    errors, auth_only = [], True
+    for i in order:
+        r = send(ring.keys[i])
+        if r.status_code == 429:
+            ring.rest(i, _retry_after(r))
+            errors.append(f"{ring.label(i)} rate limited")
+            auth_only = False
+            continue
+        if r.status_code in (401, 403):
+            ring.rest(i, AUTH_REST_S)
+            errors.append(f"{ring.label(i)} rejected (HTTP {r.status_code})")
+            continue
+        return r
+    raise ProviderError(f"{provider}: " + "; ".join(errors), transient=not auth_only, auth=auth_only)
+
+
 def _raise_for(resp: requests.Response, provider: str) -> None:
     if resp.status_code < 400:
         return
@@ -65,9 +151,10 @@ def _raise_for(resp: requests.Response, provider: str) -> None:
 class GeminiProvider(Provider):
     name = "gemini"
 
-    def __init__(self, api_key: str, model: str):
+    def __init__(self, api_key: str | list[str], model: str):
         super().__init__()
-        self.api_key, self.model = api_key, model
+        self.model = model
+        self.ring = key_ring("gemini", parse_keys(api_key) if isinstance(api_key, str) else list(api_key))
 
     async def complete(self, system: str, user: str, timeout: float) -> Completion:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
@@ -77,7 +164,8 @@ class GeminiProvider(Provider):
 
         def _post() -> Completion:
             try:
-                r = requests.post(url, params={"key": self.api_key}, json=body, timeout=timeout)
+                r = _cycle_keys(self.ring, "gemini", lambda key: requests.post(
+                    url, params={"key": key}, json=body, timeout=timeout))
             except requests.Timeout as e:
                 raise ProviderError(f"gemini timeout: {e}", transient=True) from e
             except requests.RequestException as e:
@@ -104,10 +192,11 @@ def provider_name(base_url: str) -> str:
 class OpenAIProvider(Provider):
     name = "openai"
 
-    def __init__(self, api_key: str, model: str, base_url: str):
+    def __init__(self, api_key: str | list[str], model: str, base_url: str):
         super().__init__()
-        self.api_key, self.model, self.base_url = api_key, model, base_url.rstrip("/")
+        self.model, self.base_url = model, base_url.rstrip("/")
         self.name = provider_name(self.base_url)
+        self.ring = key_ring(self.base_url, parse_keys(api_key) if isinstance(api_key, str) else list(api_key))
 
     async def complete(self, system: str, user: str, timeout: float) -> Completion:
         body = {"model": self.model, "temperature": 0.2, "response_format": {"type": "json_object"},
@@ -115,8 +204,9 @@ class OpenAIProvider(Provider):
 
         def _post() -> Completion:
             try:
-                r = requests.post(f"{self.base_url}/chat/completions", json=body, timeout=timeout,
-                                  headers={"Authorization": f"Bearer {self.api_key}"})
+                r = _cycle_keys(self.ring, self.name, lambda key: requests.post(
+                    f"{self.base_url}/chat/completions", json=body, timeout=timeout,
+                    headers={"Authorization": f"Bearer {key}"}))
             except requests.Timeout as e:
                 raise ProviderError(f"{self.name} timeout: {e}", transient=True) from e
             except requests.RequestException as e:
@@ -133,9 +223,9 @@ class OpenAIProvider(Provider):
 
 def default_providers(settings: Settings) -> list[Provider]:
     out: list[Provider] = []
-    if settings.gemini_api_key:
+    if parse_keys(settings.gemini_api_key):
         out.append(GeminiProvider(settings.gemini_api_key, settings.gemini_model))
-    if settings.openai_api_key:
+    if parse_keys(settings.openai_api_key):
         out.append(OpenAIProvider(settings.openai_api_key, settings.openai_model, settings.openai_base_url))
     return out
 

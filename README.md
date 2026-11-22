@@ -68,6 +68,12 @@ RG_OPENAI_BASE_URL=https://api.groq.com/openai/v1
 RG_OPENAI_MODEL=openai/gpt-oss-120b                 # or openai/gpt-oss-20b (cheaper)
 ```
 
+**Several keys.** Put them in one variable, separated by commas:
+`OPENAI_API_KEY=gsk_first,gsk_second` (the same works for `GEMINI_API_KEY`). They are used in turn, and the cycle
+continues across runs. A key that hits a rate limit (HTTP 429) rests for the time the server asks (20 s if it
+doesn't say), and a rejected key (401/403) rests for 5 minutes; the same call moves straight on to the next key.
+Errors name keys only by position ("key 2/2 rate limited"), never by value.
+
 Traces and the cost report then show the provider as `groq`. Costs use the estimates in `app/observability.py`
 (gpt-oss-120b: $0.15 / $0.60, gpt-oss-20b: $0.075 / $0.30 per 1M input / output tokens); check Groq's current
 pricing.
