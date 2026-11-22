@@ -103,6 +103,15 @@ def test_unresolved_manuscript_author_downgrades_clear():
     assert r.verdict == Verdict.UNVERIFIED
 
 
+def test_unresolved_manuscript_author_also_lifts_flag_but_keeps_its_evidence():
+    # R3 flag with the known author; conflicts with the unidentified author are unchecked, so it may be worse
+    r = evaluate(cand(affiliations=[aff("I1", 2016, 2024), aff("I9", 2024)]), ms(unresolved_authors=["Ghost"]), P)
+    assert r.verdict == Verdict.UNVERIFIED
+    assert [h.rule_id for h in r.hits] == ["R3", "R6"] and r.hits[0].verdict == Verdict.FLAG
+    conflict = evaluate(cand(coauthor_links=[link("M1", 2025)]), ms(unresolved_authors=["Ghost"]), P)
+    assert conflict.verdict == Verdict.CONFLICT and all(h.rule_id != "R6" for h in conflict.hits)
+
+
 def test_r8_overload_is_flagged_but_not_a_verdict():
     busy = ReviewerLoad(author_id="C1", active_reviews=5, completed_last_year=0, known=True)
     r = evaluate(cand(load=busy), ms(), P)

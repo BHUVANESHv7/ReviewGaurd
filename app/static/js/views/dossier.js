@@ -52,7 +52,7 @@ export function coverageHtml(cov) {
 }
 
 function heroText(rep) {
-  const first = rep.hits?.[0];
+  const first = rep.hits?.find((h) => h.verdict === rep.verdict) || rep.hits?.[0];
   switch (rep.verdict) {
     case "CLEAR": return { title: "No conflict found by rules R1-R7",
       body: rep.overloaded ? "Clear, but overloaded: not ranked. You can still invite this reviewer." : "Can be invited without an override." };

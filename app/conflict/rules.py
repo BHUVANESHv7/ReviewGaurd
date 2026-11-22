@@ -264,7 +264,9 @@ def evaluate(c: CandidateData, ms: ManuscriptContext, p: Policy) -> ConflictRepo
     verdict = Verdict.CLEAR
     for h in hits:
         verdict = stricter(verdict, h.verdict)
-    if ms.unresolved_authors and verdict == Verdict.CLEAR:
+    # An unidentified manuscript author means conflicts with them are unchecked. That is stricter than a FLAG
+    # (which may be an understated CONFLICT with that author), so it lifts both CLEAR and FLAG to UNVERIFIED.
+    if ms.unresolved_authors and verdict in (Verdict.CLEAR, Verdict.FLAG):
         hits.append(RuleHit(rule_id="R6", verdict=Verdict.UNVERIFIED,
                             message="A manuscript author could not be identified, so conflicts with them are unchecked",
                             evidence=[Evidence(kind="data", text=f"Unresolved author: {n}") for n in ms.unresolved_authors]))
