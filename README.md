@@ -306,6 +306,30 @@ manuscripts with an author the system could not identify, where it refuses to cl
 links, widening, injection detection (4 of 5) and runtime (about 13 s per manuscript; index build 7 s; search
 0.12 s per query). The rules were not tuned to this data; improvements are a separate decision.
 
+### Rule improvements, measured on three seeds
+
+Each change was evaluated on seeds 42 (development) and 7 and 99 (held out) with
+`python -m scripts.evaluate --dataset realistic --seeds 42,7,99 --parallel 8 --label ...`; per-seed tables are in
+`reports/evaluation_realistic_steps.md`. Totals over the three seeds, 3-year window (5-year in brackets):
+
+| After | Candidates | Unsafe miss | Downgraded | Safe but imprecise | Cautious | False alarm | Authors unresolved | Wrong-person author records |
+|---|---|---|---|---|---|---|---|---|
+| Baseline | 5,602 | 22 (37) | 3 (19) | 90 (147) | 1,440 (1,177) | 20 (17) | 30 | 14 |
+| 1. Unidentified author also lifts FLAG to UNVERIFIED | 5,602 | 22 (37) | 0 (1) | 273 (490) | 1,442 (1,180) | 18 (14) | 30 | 14 |
+| 5. Broader injection detection (4/5 -> 5/5 on every seed) | 5,602 | 22 (37) | 0 (1) | 273 (490) | 1,443 (1,181) | 18 (14) | 30 | 14 |
+| 3. Confirmed name-form author matching | 4,793 | 26 (40) | 0 (1) | 52 (110) | 352 (290) | 18 (15) | 2 | 14 |
+
+- **Step 1** removed the understated conflicts (a true CONFLICT shown as FLAG) at the cost of more UNVERIFIED.
+- **Step 5** changes warnings only; one seed-7 search changed because detected text is stripped before topic
+  extraction. Held-out attack wordings: 0/10 -> 6/10; 0 false positives on ~77,000 texts.
+- **Step 3** identifies authors whose record shows another form of their name ("M. Okafor"), only when the match is
+  unique and confirmed by co-authorship or email domain. Unidentified authors fall from 30 to 2 and caution from
+  25.7% to 7.3% of candidates (fewer candidates, because runs no longer widen as often); it identified nobody
+  wrongly. **But unsafe misses rose** from 0.39% to 0.54% (3 y) and 0.66% to 0.83% (5 y): +1 on seed 42, +3/+2 on
+  seed 99, none on seed 7. The misses already existed (split profiles, an off-by-one year) and were hidden by
+  the rule that clears nobody while an author is unidentified. This breaks the "no rise in unsafe misses"
+  ground rule; record linkage (planned step 2) targets exactly these cases.
+
 ## Evaluation (`reports/evaluation.md`)
 
 On the synthetic dataset (8 manuscripts, 538 authors, 1,789 papers, 37 planted cases):
