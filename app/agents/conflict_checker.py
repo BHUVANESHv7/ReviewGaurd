@@ -11,22 +11,51 @@ from __future__ import annotations
 import asyncio
 
 from app.agents.base import RunContext
-from app.conflict.rules import LOOKUP_FAILED, AuthorContext, CandidateData, ManuscriptContext, evaluate
+from app.conflict.rules import (
+    LOOKUP_FAILED, AuthorContext, CandidateData, LinkedCandidate, ManuscriptContext, evaluate,
+)
 from app.mcp_client import ToolError, ToolUnavailable
 from app.schemas import (
-    AffiliationsResult, AuthorRecord, Candidate, CoauthorsResult, ConflictReport, FindAuthorsResult, ReviewerLoad,
-    Verdict, stricter,
+    AffiliationsResult, AuthorRecord, Candidate, CoauthorsResult, ConflictReport, FindAuthorsResult, LinkedRecord,
+    LinkedRecordsResult, ReviewerLoad, Verdict, stricter,
 )
 
 
-async def _author_context(ctx: RunContext, author_id: str, name: str, since: int) -> AuthorContext:
+async def _author_context(ctx: RunContext, author_id: str, name: str, since: int,
+                          via: AuthorContext | None = None, link: LinkedRecord | None = None) -> AuthorContext:
     affs, cos = await asyncio.gather(
         ctx.toolbox.call("get_affiliations", {"author_id": author_id}, AffiliationsResult, agent="conflict_checker"),
         ctx.toolbox.call("get_coauthors", {"author_id": author_id, "since_year": since}, CoauthorsResult,
                          agent="conflict_checker"))
     return AuthorContext(author_id=author_id, name=name, affiliations=affs.affiliations,
                          coauthor_ids={l.coauthor_id for l in cos.links},
-                         coauthor_names={l.coauthor_id: l.coauthor_name for l in cos.links})
+                         coauthor_names={l.coauthor_id: l.coauthor_name for l in cos.links},
+                         coauthor_clusters={l.coauthor_id: l.coauthor_cluster for l in cos.links
+                                            if l.coauthor_cluster},
+                         via_id=via.author_id if via else None, via_name=via.name if via else None, link=link)
+
+
+async def _linked_author_records(ctx: RunContext, authors: list[AuthorContext], since: int,
+                                 warnings: list[str]) -> list[AuthorContext]:
+    """Other records linked to the identified authors (record linkage), so conflicts on them are seen too."""
+    known = {a.author_id for a in authors}
+    out: list[AuthorContext] = []
+    for a in list(authors):
+        try:
+            res = await ctx.toolbox.call("get_linked_records", {"author_id": a.author_id}, LinkedRecordsResult,
+                                         agent="conflict_checker")
+        except (ToolError, ToolUnavailable) as e:
+            warnings.append(f"Linked records of manuscript author '{a.name}' could not be looked up "
+                            f"({e.message}); conflicts through another record of this author are unchecked")
+            continue
+        for link in res.links:
+            if link.author_id in known:
+                continue
+            known.add(link.author_id)
+            out.append(await _author_context(ctx, link.author_id, link.name, since, via=a, link=link))
+            warnings.append(f"Manuscript author '{a.name}' has another record {link.author_id} ({link.name}), "
+                            f"linked as {link.strength.replace('_', ' ')}: {link.reason}")
+    return out
 
 
 async def _identify_by_name_variant(ctx: RunContext, a: dict, known: list[AuthorContext]) -> tuple[object, str]:
@@ -98,6 +127,7 @@ async def resolve_manuscript_authors(ctx: RunContext, manuscript: dict) -> tuple
         warnings.append(f"Manuscript author '{a['name']}' identified as {m.name} ({m.author_id}) from a different "
                         f"form of the name, confirmed by {why}")
         authors.append(await _author_context(ctx, m.author_id, m.name, since))
+    authors += await _linked_author_records(ctx, authors, since, warnings)
     for w in warnings:
         ctx.tracer.emit("warning", "conflict_checker", message=w)
     return ManuscriptContext(submitted_year=year, authors=authors, unresolved_authors=unresolved), warnings
@@ -117,6 +147,8 @@ async def _gather_candidate(ctx: RunContext, c: Candidate, since: int) -> Candid
         "affiliations": tb.call("get_affiliations", {"author_id": c.author_id}, AffiliationsResult,
                                 agent="conflict_checker"),
         "load": tb.call("get_reviewer_load", {"author_id": c.author_id}, ReviewerLoad, agent="conflict_checker"),
+        "linked": tb.call("get_linked_records", {"author_id": c.author_id}, LinkedRecordsResult,
+                          agent="conflict_checker"),
     }
     results = await asyncio.gather(*calls.values(), return_exceptions=True)
     for key, res in zip(calls, results):
@@ -140,7 +172,24 @@ async def _gather_candidate(ctx: RunContext, c: Candidate, since: int) -> Candid
             data.affiliations = res.affiliations
         elif key == "load":
             data.load = res
+        elif key == "linked":
+            try:
+                data.linked = await _gather_linked(ctx, res.links, since)
+            except (ToolError, ToolUnavailable) as e:
+                data.fetch_errors["linked"] = e.message
     return data
+
+
+async def _gather_linked(ctx: RunContext, links: list[LinkedRecord], since: int) -> list[LinkedCandidate]:
+    """Co-authors and affiliations of each record linked to the candidate."""
+    async def one(link: LinkedRecord) -> LinkedCandidate:
+        cos, affs = await asyncio.gather(
+            ctx.toolbox.call("get_coauthors", {"author_id": link.author_id, "since_year": since}, CoauthorsResult,
+                             agent="conflict_checker"),
+            ctx.toolbox.call("get_affiliations", {"author_id": link.author_id}, AffiliationsResult,
+                             agent="conflict_checker"))
+        return LinkedCandidate(link=link, coauthor_links=cos.links, affiliations=affs.affiliations)
+    return list(await asyncio.gather(*(one(l) for l in links)))
 
 
 async def recheck(ctx: RunContext, ms: ManuscriptContext, c: Candidate) -> ConflictReport:

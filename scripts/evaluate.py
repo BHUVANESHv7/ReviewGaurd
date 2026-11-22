@@ -367,9 +367,10 @@ CATEGORIES = ["correct", "safe_imprecise", "downgraded", "upgraded", "unsafe_mis
 
 
 def eval_realistic(tmp: Path, limit: int | None = None, seed: int = REALISTIC_SEED, parallel: int = 1,
-                   policy: dict | None = None) -> dict:
+                   policy: dict | None = None, link: bool = False) -> dict:
     """Run every manuscript at 3 and 5 years and score it against the oracle. `parallel` runs that many
-    manuscripts at once (per-run seconds are then measured from each run's own events)."""
+    manuscripts at once (per-run seconds are then measured from each run's own events). `link` runs the
+    record-linkage job first (data/link_records) and scores the links against the true record owners."""
     from app.config import get_settings
     from app.db import Store, connect
     from app.jobs import JobManager, run_view
@@ -399,6 +400,19 @@ def eval_realistic(tmp: Path, limit: int | None = None, seed: int = REALISTIC_SE
 
     out: dict = {"dataset": {**gt["stats"], "generation_seconds": gen_seconds, "seed": gt["seed"],
                              "noise_counts": gt["noise_counts"], "noise_rates": gt["noise_rates"]}}
+    if link:
+        from data.link_records import run as link_records
+        from data.oracle import score_linkage
+        t1 = time.time()
+        counts = link_records(db)
+        conn = connect(db)
+        try:
+            links = [tuple(r) for r in conn.execute(
+                "SELECT author_id, linked_id, strength FROM record_links WHERE author_id < linked_id")]
+        finally:
+            conn.close()
+        out["linkage"] = {**counts, "seconds": round(time.time() - t1, 1),
+                          "score": score_linkage(links, rp, gt["noise"])}
     for years in (3, 5):
         cats, cats_nc = Counter(), Counter()
         by_expected: dict[str, Counter] = {}
@@ -408,6 +422,7 @@ def eval_realistic(tmp: Path, limit: int | None = None, seed: int = REALISTIC_SE
         base_bad = rg_bad = base_n = rg_n = base_bad_nc = rg_bad_nc = 0
         seconds, statuses, widened, injection = [], Counter(), Counter(), []
         ident = Counter()
+        via_link: Counter = Counter()  # candidates with a hit found through a linked record, by score category
         store = Store(get_settings().db_path)
         jm = JobManager(store)
         mids = sorted(gt["manuscripts"])[:limit]
@@ -464,6 +479,8 @@ def eval_realistic(tmp: Path, limit: int | None = None, seed: int = REALISTIC_SE
                              "rules": lab["rules"], "consortium_only": lab["consortium_only"]})
                 if c == "false_alarm":
                     alarms[",".join(sorted({h["rule_id"] for h in r["hits"]})) or "none"] += 1
+                if any("linked record" in h["message"] for h in r["hits"]):
+                    via_link[c] += 1
 
             def bad(cid: str, nc: bool = False) -> bool:
                 lab = label(cid)
@@ -501,6 +518,7 @@ def eval_realistic(tmp: Path, limit: int | None = None, seed: int = REALISTIC_SE
             "reviewguard_shortlist_problematic_excl_consortium": f"{rg_bad_nc}/{rg_n}",
             "run_status": dict(statuses), "widened_by_kind": {f"{k}|{w}": n for (k, w), n in sorted(widened.items())},
             "injection": injection, "author_identification": dict(ident),
+            "hits_via_linked_record": dict(via_link),
             "seconds_per_manuscript": {"mean": round(sum(seconds) / len(seconds), 2),
                                        "median": round(sorted(seconds)[len(seconds) // 2], 2),
                                        "max": round(max(seconds), 2)},
@@ -640,6 +658,19 @@ def realistic_summary(r: dict) -> dict:
                   "injection_detected": f"{sum(i['detected'] for i in v['injection'])}/{len(v['injection'])}",
                   "runs_not_at_gate": sum(n for st, n in v["run_status"].items() if st != "awaiting_approval"),
                   **{f"authors_{a}": n for a, n in v["author_identification"].items()}}
+        via = v.get("hits_via_linked_record", {})
+        out[k]["via_link"] = sum(via.values())
+        out[k]["via_link_on_true_problem"] = sum(via.get(x, 0) for x in ("correct", "safe_imprecise", "downgraded",
+                                                                          "upgraded", "imprecise"))
+    if "linkage" in r:
+        s = r["linkage"]["score"]
+        out["linkage"] = {"same_person_links": s["same_person"]["links"],
+                          "same_person_precision": s["same_person"]["precision"],
+                          "same_person_recall": s["same_person"]["recall"],
+                          "possible_links": s["possible"]["links"], "possible_precision": s["possible"]["precision"],
+                          "recall_either": s["either"]["recall"], "true_pairs": s["true_pairs"],
+                          "wrong_within_name_collisions": s["either"]["wrong_within_name_collisions"],
+                          "seconds": r["linkage"]["seconds"]}
     return out
 
 
@@ -647,7 +678,8 @@ STEP_COLUMNS = [("unsafe_miss", "Unsafe miss"), ("downgraded", "Downgraded"), ("
                 ("cautious", "Cautious"), ("false_alarm", "False alarm"), ("exact", "Exact"),
                 ("shortlist_problematic", "Shortlist problematic"), ("authors_unresolved_names", "Authors unresolved"),
                 ("authors_wrong_person_records", "Wrong-person author records"),
-                ("injection_detected", "Injection detected"), ("runs_not_at_gate", "Runs failed")]
+                ("injection_detected", "Injection detected"), ("via_link", "Hits via linked record"),
+                ("runs_not_at_gate", "Runs failed")]
 
 
 def steps_markdown(runs: list[dict]) -> str:
@@ -669,6 +701,14 @@ def steps_markdown(runs: list[dict]) -> str:
                 s = r["seeds"][str(seed)][w]
                 L.append(f"| {r['label']} | " + " | ".join(str(s.get(c[0], "")) for c in STEP_COLUMNS) + " |")
             L.append("")
+        linked = [r for r in runs if str(seed) in r["seeds"] and "linkage" in r["seeds"][str(seed)]]
+        if linked:
+            lk = linked[0]["seeds"][str(seed)]["linkage"]
+            L += [f"Record linkage, seed {seed}: {lk['true_pairs']} true pairs of records of one person. "
+                  f"'Same person': {lk['same_person_links']} links, precision {lk['same_person_precision']}, "
+                  f"recall {lk['same_person_recall']}. 'Possible': {lk['possible_links']} links, precision "
+                  f"{lk['possible_precision']}. Recall of either: {lk['recall_either']}. Wrong links between people "
+                  f"who share a name: {lk['wrong_within_name_collisions']}. Built in {lk['seconds']} s.", ""]
     return "\n".join(L)
 
 
@@ -681,6 +721,8 @@ def main() -> None:
     ap.add_argument("--label", help="realistic: save a summary as reports/realistic_runs/<label>.json and update "
                                     "reports/evaluation_realistic_steps.md (the full report is not rewritten)")
     ap.add_argument("--compare", help="realistic: label of an earlier run to print a before/after table against")
+    ap.add_argument("--link-records", action="store_true",
+                    help="realistic: run the record-linkage job (data/link_records) before the runs")
     ap.add_argument("--policy", action="append", default=[], metavar="KEY=VALUE",
                     help="realistic: policy override for every run, e.g. identify_authors_by_name_form=true")
     args = ap.parse_args()
@@ -722,10 +764,11 @@ def main_realistic(args) -> None:
         path = runs_dir / f"{args.label}.json"
         saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else             {"label": args.label, "created": time.time(), "parallel": args.parallel, "seeds": {}}  # re-runs merge seeds
         saved["policy"] = parse_policy(args.policy)
+        saved["link_records"] = bool(args.link_records)
         for seed in seeds:
             t0 = time.time()
             r = eval_realistic(Path(tempfile.mkdtemp(prefix=f"rg-eval-real-{seed}-")), seed=seed,
-                               parallel=args.parallel, policy=parse_policy(args.policy))
+                               parallel=args.parallel, policy=parse_policy(args.policy), link=args.link_records)
             saved["seeds"][str(seed)] = {**realistic_summary(r), "eval_seconds": round(time.time() - t0, 1)}
             print(f"seed {seed}: {json.dumps(saved['seeds'][str(seed)])}", flush=True)
             path.write_text(json.dumps(saved, indent=2), encoding="utf-8", newline="\n")  # saved after each seed

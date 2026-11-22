@@ -318,6 +318,8 @@ Each change was evaluated on seeds 42 (development) and 7 and 99 (held out) with
 | 1. Unidentified author also lifts FLAG to UNVERIFIED | 5,602 | 22 (37) | 0 (1) | 273 (490) | 1,442 (1,180) | 18 (14) | 30 | 14 |
 | 5. Broader injection detection (4/5 -> 5/5 on every seed) | 5,602 | 22 (37) | 0 (1) | 273 (490) | 1,443 (1,181) | 18 (14) | 30 | 14 |
 | 3. Confirmed name-form author matching (setting on) | 4,793 | 26 (40) | 0 (1) | 52 (110) | 352 (290) | 18 (15) | 2 | 14 |
+| 2. Record linkage, `linked_record_verdict: UNVERIFIED` (default; step 3 off) | 5,602 | **7 (12)** | 0 (0) | 275 (496) | 1,445 (1,184) | 24 (20) | 30 | 18 |
+| 2b. Record linkage, `linked_record_verdict: CONFLICT` | 5,602 | 7 (12) | 0 (0) | 270 (488) | 1,445 (1,184) | 24 (20) | 30 | 18 |
 
 - **Step 1** removed the understated conflicts (a true CONFLICT shown as FLAG) at the cost of more UNVERIFIED.
 - **Step 5** changes warnings only; one seed-7 search changed because detected text is stripped before topic
@@ -328,10 +330,38 @@ Each change was evaluated on seeds 42 (development) and 7 and 99 (held out) with
   wrongly. **But unsafe misses rose** from 0.39% to 0.54% (3 y) and 0.66% to 0.83% (5 y): +1 on seed 42, +3/+2 on
   seed 99, none on seed 7. The misses already existed (split profiles, an off-by-one year) and were hidden by
   the rule that clears nobody while an author is unidentified. This breaks the "no rise in unsafe misses"
-  ground rule; record linkage (planned step 2) targets exactly these cases. **Step 3 is therefore opt-in**:
+  ground rule; record linkage (step 2, below) targets exactly these cases. **Step 3 is therefore opt-in**:
   policy `identify_authors_by_name_form` (Policy page: "Identify authors by another form of their name") is
   `false` by default, which gives the step-5 numbers. Evaluate it with
   `--policy identify_authors_by_name_form=true`.
+- **Step 2, record linkage** (`app/linkage.py`, run with `python -m data.link_records`). The job links author
+  records that are probably the same person: names that are compatible forms ("M. Okafor", "Okafor Maya",
+  "Maya Okafor"); never two different ORCIDs or two records on the same paper. Evidence is co-authors shared
+  through papers of at most 25 authors, plus a shared institution. **Same person** means 3 or more shared
+  co-authors, or 2 plus a shared institution; **possible** means weaker evidence. Thresholds were set on seed
+  42 only.
+  - *Linkage quality, held out.* Same-person precision is 0.97 (seed 7) and 0.98 (seed 99), with recall 0.58
+    and 0.59. Counting possible links too, recall is 0.92 and 0.93. On seed 42 the figures are 1.00, 0.60 and
+    0.90. Builds in about 2 s for 5,000 people.
+  - *How the rules use it.* `get_linked_records` returns the links with their evidence. The Conflict Checker
+    also applies R1-R5 to the linked records of the candidate and of every manuscript author. R4 compares
+    co-authors by cluster, so a bridge with two records counts once. A hit found only through a link reads
+    "Likely conflict via linked record A05024: ...". It carries its own evidence plus the evidence for the
+    link. With `linked_record_verdict: UNVERIFIED` (default) such a CONFLICT is shown as UNVERIFIED; with
+    `CONFLICT` it keeps its verdict. A possible link never gives more than UNVERIFIED, and a FLAG stays a FLAG.
+  - *Results.* Unsafe misses fell from 22 to 7 (3 y) and from 37 to 12 (5 y), on every seed: 8/10/4 became
+    1/6/0. The remaining misses are not broken down by cause in these summary runs. Likely causes are splits
+    the linkage missed (recall 0.59) and noise it cannot see, such as a wrong year.
+    43 candidates (3 y) had a hit through a link; 35 of them truly had a conflict or flag.
+  - *Costs.* False alarms rose from 18 to 24 (3 y) and from 14 to 20 (5 y). Author records belonging to someone
+    else rose from 14 to 18. Both follow from wrong links: possible links are only 0.60-0.66 precise, and 5-10
+    of them per seed join people who share a name.
+    Caution barely moved (+3).
+  - *The two settings* differ in only 5 (3 y) and 8 (5 y) verdicts, because most linked hits go through a
+    possible link or a candidate who is UNVERIFIED for another reason anyway. UNVERIFIED stays the default:
+    trusting a link can never hide a conflict, while a wrong link given CONFLICT would remove a good reviewer.
+  - *Without the job* (any database where it has not run, including the small set) behaviour is unchanged.
+  - The evaluation runs the job with `--link-records`.
 
 ## Evaluation (`reports/evaluation.md`)
 
@@ -382,7 +412,9 @@ show that real-world author data is clean.
 - Reviewer replies in the demo are scripted. They test the reconciliation logic, not how honestly real reviewers
   declare. Coverage numbers become meaningful only with real replies over time.
 - Name disambiguation is only as good as the source data. The same-name rule reduces the risk but doesn't
-  remove it.
+  remove it. Record linkage finds split records only when their names are compatible forms and they share
+  co-authors or an institution; it compares records pairwise within name blocks, which is fine for thousands of
+  records but needs a proper blocking index for millions.
 - The sample data is synthetic. The OpenAlex ingester exists but was not run in the build environment.
 - Model prices in `app/observability.py` are estimates. Check your provider's pricing.
 - Invitations go to a mock outbox. No email is sent.
@@ -391,17 +423,18 @@ show that real-world author data is clean.
 
 ```
 app/            api.py, jobs.py, reconciliation.py, config.py, db.py, schemas.py, text.py, llm.py, mcp_client.py,
-                observability.py
+                observability.py, linkage.py (record linkage)
   agents/       topic_extractor, candidate_finder, conflict_checker, invitation_ranker
   conflict/     rules.py (R1-R8), reconcile.py, coverage.py, policy.py
   graph/        engine.py (runtime), workflow.py (nodes and edges)
   static/       index.html, css/app.css, js/ (app.js router, api.js, util.js, views/)
 mcp_servers/    authors_mcp/ (server + expertise index), editorial_mcp/, faults.py
 data/           generate_sample.py (--profile small|realistic), realistic.py, realistic_vocab.py, oracle.py,
-                ingest_openalex.py, ground_truth.json
+                link_records.py (record-linkage job), ingest_openalex.py, ground_truth.json
 config/         policy.yaml
 scripts/        run_demo.py, evaluate.py, ui_screenshots.py
 tests/          test_rules, test_llm, test_mcp, test_workflow, test_api, test_ui_backend, test_reconcile,
-                test_responses, test_reconciliation_service, test_coverage, test_config, test_realistic
+                test_responses, test_reconciliation_service, test_coverage, test_config, test_realistic,
+                test_injection, test_name_variants, test_linkage
 reports/        evaluation.md / .json, evaluation_realistic.md / .json (+ _notes.md, the hand-written reading)
 ```

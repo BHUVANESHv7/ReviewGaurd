@@ -304,3 +304,33 @@ def score(expected: str, predicted: str) -> str:
         return "downgraded" if expected == CONFLICT else "upgraded"
     # expected CLEAR
     return "false_alarm" if predicted in (CONFLICT, FLAG) else "cautious"
+
+
+def score_linkage(links: list[tuple[str, str, str]], record_person: dict[str, str], noise: list[dict]) -> dict:
+    """Compare record links (a, b, strength) with the truth: which records belong to the same person.
+
+    Returns, per strength and for both together: links made, correct, precision, and recall over all pairs of
+    records of one person; plus wrong links between people who share a name (the common-name collisions)."""
+    by_person: dict[str, list[str]] = defaultdict(list)
+    for rid, pid in record_person.items():
+        by_person[pid].append(rid)
+    true_pairs = {tuple(sorted((x, y))) for rs in by_person.values() for i, x in enumerate(rs) for y in rs[i + 1:]}
+    collision: dict[str, int] = {}
+    for i, n in enumerate(x for x in noise if x.get("type") == "name_collision"):
+        for pid in n["persons"]:
+            collision[pid] = i
+    out: dict[str, dict] = {"true_pairs": len(true_pairs)}
+    for name, keep in (("same_person", {"same_person"}), ("possible", {"possible"}),
+                       ("either", {"same_person", "possible"})):
+        made = {tuple(sorted((a, b))) for a, b, s in links if s in keep}
+        right = made & true_pairs
+        wrong = made - true_pairs
+        out[name] = {
+            "links": len(made), "correct": len(right), "wrong": len(wrong),
+            "precision": round(len(right) / len(made), 3) if made else None,
+            "recall": round(len(right) / len(true_pairs), 3) if true_pairs else None,
+            "wrong_within_name_collisions": sum(
+                1 for a, b in wrong if record_person[a] in collision
+                and collision.get(record_person[a]) == collision.get(record_person[b])),
+        }
+    return out

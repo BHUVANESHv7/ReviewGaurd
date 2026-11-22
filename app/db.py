@@ -45,6 +45,14 @@ CREATE TABLE IF NOT EXISTS authorships (
     PRIMARY KEY (work_id, author_id)
 );
 CREATE INDEX IF NOT EXISTS ix_authorships_author ON authorships(author_id);
+-- Records that are probably the same person (built by `python -m data.link_records`; empty until then).
+-- Stored in both directions. strength: 'same_person' or 'possible'. evidence: JSON.
+CREATE TABLE IF NOT EXISTS record_links (
+    author_id TEXT NOT NULL, linked_id TEXT NOT NULL, strength TEXT NOT NULL, evidence TEXT NOT NULL,
+    PRIMARY KEY (author_id, linked_id)
+);
+-- Records joined by 'same_person' links; cluster_id is the smallest record id in the cluster.
+CREATE TABLE IF NOT EXISTS author_clusters (author_id TEXT PRIMARY KEY, cluster_id TEXT NOT NULL);
 
 -- Editorial data (read/written by editorial-mcp) ----------------------------
 CREATE TABLE IF NOT EXISTS reviewer_load (

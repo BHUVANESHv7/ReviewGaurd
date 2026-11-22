@@ -6,6 +6,7 @@ NOT_FOUND:/INVALID:/PERMANENT: (do not retry).
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import sqlite3
@@ -23,7 +24,7 @@ from app.config import get_settings  # noqa: E402
 from app.db import connect  # noqa: E402
 from app.schemas import (  # noqa: E402
     AffiliationsResult, Affiliation, AuthorRecord, CoauthorLink, CoauthorsResult, ExpertHit,
-    FindAuthorsResult, MatchedWork, SearchExpertsResult,
+    FindAuthorsResult, LinkedRecord, LinkedRecordsResult, MatchedWork, SearchExpertsResult,
 )
 from app.text import name_forms_compatible, name_key  # noqa: E402
 from mcp_servers.faults import inject  # noqa: E402
@@ -167,9 +168,67 @@ def get_coauthors(author_id: str, since_year: int) -> CoauthorsResult:
             WHERE me.author_id = ? AND w.year >= ?
             ORDER BY w.year DESC, w.id
         """, (author_id, since_year)).fetchall()
+        cluster = _clusters(conn, {r["cid"] for r in rows})
         return CoauthorsResult(author_id=author_id, since_year=since_year, links=[
             CoauthorLink(coauthor_id=r["cid"], coauthor_name=r["cname"], work_id=r["wid"], title=r["title"],
-                         year=r["year"], doi=r["doi"]) for r in rows])
+                         year=r["year"], doi=r["doi"], coauthor_cluster=cluster.get(r["cid"])) for r in rows])
+    finally:
+        conn.close()
+
+
+def _linked_data(conn: sqlite3.Connection) -> bool:
+    """False for a database created before record linkage existed (no link tables)."""
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'record_links'").fetchone()         is not None
+
+
+def _clusters(conn: sqlite3.Connection, ids: set[str]) -> dict[str, str]:
+    """Cluster id of each record that is linked to others as the same person (none before linking ran)."""
+    if not ids or not _linked_data(conn):
+        return {}
+    out: dict[str, str] = {}
+    ids_l = sorted(ids)
+    for i in range(0, len(ids_l), 500):
+        chunk = ids_l[i:i + 500]
+        out.update(conn.execute(f"SELECT author_id, cluster_id FROM author_clusters WHERE author_id IN "
+                                f"({','.join('?' * len(chunk))})", chunk).fetchall())
+    return out
+
+
+@mcp.tool()
+def get_linked_records(author_id: str) -> LinkedRecordsResult:
+    """Other records that are probably the same person (from the record-linkage job), with the evidence:
+    co-authors and institutions the two records share. strength is 'same_person' or 'possible'."""
+    inject("get_linked_records")
+    conn = _db()
+    try:
+        _require_author(conn, author_id)
+        if not _linked_data(conn):
+            return LinkedRecordsResult(author_id=author_id)
+        cluster = _clusters(conn, {author_id}).get(author_id)
+        rows = conn.execute("""
+            SELECT l.linked_id, a.name, l.strength, l.evidence FROM record_links l
+            JOIN authors a ON a.id = l.linked_id WHERE l.author_id = ? ORDER BY l.linked_id
+        """, (author_id,)).fetchall()
+        links = []
+        for r in rows:
+            ev = json.loads(r["evidence"])
+            co = ev.get("shared_coauthors", [])
+            names = {x["id"]: x["name"] for x in conn.execute(
+                f"SELECT id, name FROM authors WHERE id IN ({','.join('?' * len(co))})", co)} if co else {}
+            inst = ev.get("shared_institutions", [])
+            inames = {x["id"]: x["name"] for x in conn.execute(
+                f"SELECT id, name FROM institutions WHERE id IN ({','.join('?' * len(inst))})", inst)} if inst else {}
+            parts = [f"{len(co)} shared co-author(s)"] if co else []
+            if inst:
+                parts.append("shared institution " + ", ".join(inames.get(i, i) for i in inst))
+            if ev.get("same_field"):
+                parts.append("same field")
+            links.append(LinkedRecord(author_id=r["linked_id"], name=r["name"], strength=r["strength"],
+                                      shared_coauthors=[names.get(x, x) for x in co],
+                                      shared_institutions=[inames.get(i, i) for i in inst],
+                                      same_field=bool(ev.get("same_field")),
+                                      reason="; ".join(parts) or "compatible name"))
+        return LinkedRecordsResult(author_id=author_id, cluster_id=cluster, links=links)
     finally:
         conn.close()
 

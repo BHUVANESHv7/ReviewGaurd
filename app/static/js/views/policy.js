@@ -18,6 +18,9 @@ const SECTIONS = [
       "How many recent co-authors (inside the R1 window) must be shared before R4 flags.", { min: 1, max: 10 }],
     ["identify_authors_by_name_form", "Identify authors by another form of their name", "bool",
       "If no exact lookup finds a manuscript author, use a record with another form of the name (“M. Okafor” for “Maya Okafor”) when it is the only one and is confirmed by co-authorship or email domain. Off by default: fewer UNVERIFIED verdicts, but that caution also hides some misses caused by split author records."],
+    ["linked_record_verdict", "Hits through a linked record", "select",
+      "Record linkage finds author records that are probably the same person (a profile split in two). A conflict found only through such a ‘same person’ link is shown as UNVERIFIED (“likely conflict via linked record …”) or, if you trust the links, as CONFLICT. Links that are only ‘possible’ never give more than UNVERIFIED.",
+      { options: [["UNVERIFIED", "UNVERIFIED: likely conflict, check it"], ["CONFLICT", "CONFLICT: treat the link as certain"]] }],
     ["free_mail_domains", "R7 · Free-mail domains", "list",
       "Author-suggested reviewers given with one of these domains are FLAGged, because a free-mail address cannot prove identity. One domain per line."],
     ["max_active_reviews", "R8 · Review limit", "number",
@@ -41,6 +44,11 @@ function field([name, label, type, help, extra = {}], value) {
   if (type === "bool") {
     return html`<div class="field"><label class="switch"><input type="checkbox" id="${id}" name="${name}" ${value ? "checked" : ""} aria-describedby="${id}-h">
       <span class="strong">${label}</span></label><span class="help" id="${id}-h">${help}</span></div>`;
+  }
+  if (type === "select") {
+    return html`<div class="field"><label for="${id}">${label}</label>
+      <select class="select" id="${id}" name="${name}" aria-describedby="${id}-h">${extra.options.map(([v, t]) => html`<option value="${v}" ${v === value ? "selected" : ""}>${t}</option>`)}</select>
+      <span class="help" id="${id}-h">${help}</span></div>`;
   }
   if (type === "list") {
     return html`<div class="field full"><label for="${id}">${label}</label>

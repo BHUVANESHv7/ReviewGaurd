@@ -20,6 +20,10 @@ class Policy(BaseModel):
     # Identify a manuscript author whose record shows another form of their name (e.g. "M. Okafor") when the
     # match is unique and confirmed. Off by default: see README, "Rule improvements".
     identify_authors_by_name_form: bool = False
+    # A hit found only through a 'same person' record link (data/link_records): UNVERIFIED ("likely conflict via
+    # linked record ...") or the hit's own verdict (CONFLICT). Hits through a 'possible' link are never stricter
+    # than UNVERIFIED. See README, "Record linkage".
+    linked_record_verdict: Literal["UNVERIFIED", "CONFLICT"] = "UNVERIFIED"
     free_mail_domains: list[str] = Field(default_factory=lambda: [
         "gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "163.com", "qq.com", "proton.me"])
     max_active_reviews: int = Field(3, ge=1, le=20)              # R8
@@ -192,12 +196,33 @@ class CoauthorLink(BaseModel):
     title: str
     year: int
     doi: str | None = None
+    coauthor_cluster: str | None = None  # set when the co-author's record is linked to others as the same person
 
 
 class CoauthorsResult(BaseModel):
     author_id: str
     since_year: int
     links: list[CoauthorLink]
+
+
+LinkStrength = Literal["same_person", "possible"]
+
+
+class LinkedRecord(BaseModel):
+    """Another author record that is probably the same person, with the evidence for the link."""
+    author_id: str
+    name: str
+    strength: LinkStrength
+    shared_coauthors: list[str] = Field(default_factory=list)   # names
+    shared_institutions: list[str] = Field(default_factory=list)  # names
+    same_field: bool = False
+    reason: str = ""
+
+
+class LinkedRecordsResult(BaseModel):
+    author_id: str
+    cluster_id: str | None = None
+    links: list[LinkedRecord] = Field(default_factory=list)
 
 
 class Affiliation(BaseModel):

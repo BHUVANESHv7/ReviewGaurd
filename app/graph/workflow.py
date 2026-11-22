@@ -15,7 +15,9 @@ from app.agents.base import RunContext
 from app.conflict.rules import AuthorContext, ManuscriptContext
 from app.graph.engine import END, Graph
 from app.mcp_client import ToolError, ToolUnavailable
-from app.schemas import Affiliation, Candidate, ConflictReport, InvitationResult, ManuscriptTopics, Verdict
+from app.schemas import (
+    Affiliation, Candidate, ConflictReport, InvitationResult, LinkedRecord, ManuscriptTopics, Verdict,
+)
 
 
 # ------------------------------------------------------------ helpers ------
@@ -34,7 +36,9 @@ def ms_to_dict(ms: ManuscriptContext) -> dict:
     return {"submitted_year": ms.submitted_year, "unresolved_authors": ms.unresolved_authors,
             "authors": [{"author_id": a.author_id, "name": a.name,
                          "affiliations": [x.model_dump() for x in a.affiliations],
-                         "coauthor_ids": sorted(a.coauthor_ids), "coauthor_names": a.coauthor_names}
+                         "coauthor_ids": sorted(a.coauthor_ids), "coauthor_names": a.coauthor_names,
+                         "coauthor_clusters": a.coauthor_clusters, "via_id": a.via_id, "via_name": a.via_name,
+                         "link": a.link.model_dump() if a.link else None}
                         for a in ms.authors]}
 
 
@@ -43,7 +47,10 @@ def ms_from_dict(d: dict) -> ManuscriptContext:
         submitted_year=d["submitted_year"], unresolved_authors=d["unresolved_authors"],
         authors=[AuthorContext(author_id=a["author_id"], name=a["name"],
                                affiliations=[Affiliation.model_validate(x) for x in a["affiliations"]],
-                               coauthor_ids=set(a["coauthor_ids"]), coauthor_names=a["coauthor_names"])
+                               coauthor_ids=set(a["coauthor_ids"]), coauthor_names=a["coauthor_names"],
+                               coauthor_clusters=a.get("coauthor_clusters") or {}, via_id=a.get("via_id"),
+                               via_name=a.get("via_name"),
+                               link=LinkedRecord.model_validate(a["link"]) if a.get("link") else None)
                  for a in d["authors"]])
 
 

@@ -18,6 +18,11 @@ second_degree_enabled: true
 # co-authorship or email domain. Off by default: it removes most UNVERIFIED caused by unidentified authors,
 # but that caution also hides some misses caused by split author records (see README).
 identify_authors_by_name_form: false
+
+# Record linkage (python -m data.link_records) links author records that are probably the same person.
+# A conflict found only through a 'same person' link: UNVERIFIED ("likely conflict via linked record ...")
+# or CONFLICT (trust the link). 'Possible' links never give more than UNVERIFIED.
+linked_record_verdict: UNVERIFIED
 second_degree_min_shared: 2
 
 # R7: author-suggested reviewers using these domains get checked -> FLAG
