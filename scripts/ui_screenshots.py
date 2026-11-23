@@ -27,7 +27,7 @@ from playwright.sync_api import Page, sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from data.generate_sample import build  # noqa: E402
+from tests.fixtures.planted_data import build  # noqa: E402
 
 OUT = ROOT / "design" / "screenshots"
 VIEWPORTS = {"desktop": (1440, 900), "mobile": (390, 844)}
@@ -158,7 +158,7 @@ def main_flow(s: Shooter, base: str) -> None:
 
     # Open the dossier of the planted R3 (past shared institution) FLAG and override it with a justification.
     # Its scripted reply declares nothing, so checking replies later shows an undeclared link.
-    gt = json.loads((ROOT / "data" / "ground_truth.json").read_text(encoding="utf-8"))
+    gt = json.loads((ROOT / "tests" / "fixtures" / "ground_truth.json").read_text(encoding="utf-8"))
     r3 = next(c for c, lab in gt["MS-001"]["labels"].items() if lab["case"] == "R3_past_inst")
     flag_card = page.locator("#needs-judgement article").filter(has=page.locator(f"a[href$='/candidates/{r3}']")).first
     flag_card.locator("a.btn-text").click()

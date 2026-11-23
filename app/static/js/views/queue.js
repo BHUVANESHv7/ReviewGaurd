@@ -121,7 +121,7 @@ export async function render(ctx) {
           <div class="search-box">
             ${icon("search")}
             <label class="sr-only" for="ms-search">Search manuscripts</label>
-            <input id="ms-search" class="input" type="search" placeholder="Search by ID, title or author (e.g. MS-001)" value="${q}" autocomplete="off">
+            <input id="ms-search" class="input" type="search" placeholder="Search by ID, title or author (e.g. MS-R001)" value="${q}" autocomplete="off">
             ${q ? html`<button class="btn btn-ghost clear" type="button" data-clear aria-label="Clear search">${icon("x")}</button>` : ""}
           </div>
           <div class="filters" role="group" aria-label="Filter by status">

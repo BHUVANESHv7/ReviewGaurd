@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS reconciliations (
     checked_at REAL NOT NULL,
     PRIMARY KEY (run_id, reviewer_id)
 );
--- Demo only: the reply each simulated reviewer sends once invited (filled by data/generate_sample.py)
+-- Mock inbox: the reply each simulated reviewer sends once invited (data/realistic_replies.py; tests: planted)
 CREATE TABLE IF NOT EXISTS scripted_replies (
     manuscript_id TEXT NOT NULL, reviewer_id TEXT NOT NULL,
     accepted INTEGER NOT NULL, declaration TEXT,

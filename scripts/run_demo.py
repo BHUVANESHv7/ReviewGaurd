@@ -1,8 +1,8 @@
 """Run the full workflow from the command line (no web server needed).
 
-    python -m scripts.run_demo MS-001                 # stops at the approval gate
-    python -m scripts.run_demo MS-001 --years 5       # 5-year co-authorship window
-    python -m scripts.run_demo MS-001 --approve 2     # approve the top 2 and send invitations
+    python -m scripts.run_demo MS-R001                # stops at the approval gate
+    python -m scripts.run_demo MS-R001 --years 5      # 5-year co-authorship window
+    python -m scripts.run_demo MS-R001 --approve 2    # approve the top 2 and send invitations
 """
 from __future__ import annotations
 

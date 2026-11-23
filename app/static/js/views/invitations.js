@@ -88,7 +88,7 @@ export async function render(ctx) {
     const open = key === "needs_attention" || key === "data_gap";
     return html`<div class="stack-xs" data-reply="${r.reviewer_id}">
       <div class="row">${chip(REPLY, key)}
-        ${r.received_at ? html`<span class="body-sm muted">Reply ${r.reply_source === "simulated" ? "from the demo inbox" : "recorded"} ${fmtTime(r.received_at)}</span>` : ""}
+        ${r.received_at ? html`<span class="body-sm muted">Reply ${r.reply_source === "simulated" ? "from the mock inbox (simulated)" : "recorded"} ${fmtTime(r.received_at)}</span>` : ""}
         <a class="btn-text navy" href="#/runs/${enc(rid)}/candidates/${enc(r.reviewer_id)}">${icon("eye")}Dossier</a></div>
       ${rec ? html`<details ${open ? "open" : ""}><summary class="body-sm">Declaration vs evidence for ${name}</summary>
         ${reconciliationHtml(rec, { maxEvidence: 2, showStatus: false })}</details>` : ""}
@@ -141,7 +141,7 @@ export async function render(ctx) {
               ${i.status === "created" ? html`<span class="chip v-CLEAR">${icon("check")}Invitation created</span>`
                 : html`<span class="chip v-OVERLOADED">${icon("mail")}Already sent</span>`}</div>
               ${i.status === "already_sent" ? html`<span class="body-sm">This reviewer was already invited for ${i.manuscript_id} (possibly by an earlier run), so no duplicate email was sent.</span>`
-                : html`<span class="body-sm muted">Written to the mock outbox (no real email in this demo).</span>`}
+                : html`<span class="body-sm muted">Written to the mock outbox (no real email is sent).</span>`}
               ${appr.justifications?.[i.reviewer_id] ? html`<span class="body-sm">Override: “${appr.justifications[i.reviewer_id]}”</span>` : ""}
               <span class="mono body-sm muted">${i.invitation_id}</span>
               ${replyBlock(byRev[i.reviewer_id], idx, name(i.reviewer_id))}</div></li>`)}</ul>`

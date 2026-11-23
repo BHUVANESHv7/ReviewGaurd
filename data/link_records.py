@@ -1,10 +1,11 @@
 """Link author records that are probably the same person (see app/linkage.py).
 
     python -m data.link_records                      # the database in RG_DB_PATH / .env
-    python -m data.link_records --db data/reviewguard_realistic.db
+    python -m data.link_records --db path/to/other.db
 
-Rebuilds the record_links and author_clusters tables. Run it after loading or changing author data, the way
-you rebuild a search index. Without it the tables are empty and the conflict check behaves as before.
+Rebuilds the record_links and author_clusters tables. `python -m data.generate_sample` runs it for you; run it
+again after loading or changing author data (e.g. data/ingest_openalex.py), the way you rebuild a search index.
+Without it the tables are empty and the conflict check behaves as before.
 """
 from __future__ import annotations
 

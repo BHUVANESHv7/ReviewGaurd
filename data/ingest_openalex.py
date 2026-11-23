@@ -28,7 +28,7 @@ sys.path.insert(0, str(ROOT))
 
 from app.config import get_settings  # noqa: E402
 from app.db import closing_conn, init_db  # noqa: E402
-from data.generate_sample import name_key  # noqa: E402
+from app.text import name_key  # noqa: E402
 
 API = "https://api.openalex.org"
 

@@ -1,12 +1,12 @@
 """`realistic` dataset: a latent true world, a noisy observed database, ~60 manuscripts, and an oracle ground truth.
 
-    python -m data.generate_sample --profile realistic [--seed 42] [--authors 5000]
+    python -m data.generate_sample [--seed 42] [--authors 5000]   (also links records and plants replies)
 
 The generator keeps the TRUE world (people, careers, collaborations, papers) and writes only a noisy view of it
 to the database ReviewGuard reads. Every noise item it injects is recorded in the ground-truth file, and
 `data/oracle.py` computes the expected verdicts from the true world, independently of `app/conflict/rules.py`.
 
-Writes data/reviewguard_realistic.db and data/ground_truth_realistic.json (both generated, not committed).
+Writes data/reviewguard.db (the app's database) and data/ground_truth.json (both generated, not committed).
 """
 from __future__ import annotations
 
@@ -32,8 +32,8 @@ from data import realistic_vocab as V  # noqa: E402
 YEAR = 2026
 FIRST_PAPER_YEAR = 2010
 CREATED_AT = 1767225600.0  # fixed timestamp (2026-01-01) so the database is byte-for-byte reproducible
-DB_PATH = ROOT / "data" / "reviewguard_realistic.db"
-GT_PATH = ROOT / "data" / "ground_truth_realistic.json"
+DB_PATH = ROOT / "data" / "reviewguard.db"
+GT_PATH = ROOT / "data" / "ground_truth.json"
 
 # Rate of each kind of noise in the observed database (per person, per affiliation or per paper; see `observe`).
 DEFAULT_NOISE = {

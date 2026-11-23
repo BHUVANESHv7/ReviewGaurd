@@ -32,8 +32,8 @@ def test_same_seed_gives_identical_output(built, tmp_path):
     assert fingerprint(tmp_path / "other.db") != fingerprint(db)
 
 
-def test_small_profile_is_untouched_by_default():
-    gt = json.loads((ROOT / "data" / "ground_truth.json").read_text(encoding="utf-8"))
+def test_planted_test_fixture_is_unchanged():
+    gt = json.loads((ROOT / "tests" / "fixtures" / "ground_truth.json").read_text(encoding="utf-8"))
     assert set(k for k in gt if k.startswith("MS-")) == {f"MS-00{i}" for i in range(1, 9)}
 
 
@@ -268,3 +268,32 @@ def test_oracle_reason_for_a_wrong_year_on_a_bridging_paper():
     l = labels(3, obs_change=lambda o: o["wrong_year"].update({"W6": 2022}))
     assert l["R-g"]["expected"] == "FLAG" and "wrong_year" in l["R-g"]["reasons"]
     assert "wrong_year" not in labels(3)["R-g"]["reasons"]
+
+
+# ------------------------------------------------------ the app's dataset command --
+def test_generate_sample_builds_links_and_replies(tmp_path):
+    """data.generate_sample = realistic data + record linkage + scripted replies, deterministic, and the
+    scholarly data is exactly what realistic.build writes (replies use their own random stream)."""
+    from app.schemas import Declaration
+    from data.generate_sample import generate
+
+    a = generate(tmp_path / "a.db", tmp_path / "a.json", seed=42, authors=600)
+    b = generate(tmp_path / "b.db", tmp_path / "b.json", seed=42, authors=600)
+    build(tmp_path / "plain.db", tmp_path / "plain.json", seed=42, authors=600)
+    def scholarly(path):  # everything except the tables the two extra steps fill
+        c = sqlite3.connect(path)
+        tables = [t for (t,) in c.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
+                  if t not in ("record_links", "author_clusters", "scripted_replies")]
+        out = {t: c.execute(f"SELECT * FROM {t} ORDER BY 1, 2").fetchall() for t in tables}
+        c.close()
+        return out
+    assert scholarly(tmp_path / "a.db") == scholarly(tmp_path / "plain.db")
+    assert a["scripted_replies"] == b["scripted_replies"] > 0
+    assert a["record_links"]["same_person"] + a["record_links"]["possible"] > 0
+    rows = sqlite3.connect(tmp_path / "a.db").execute(
+        "SELECT manuscript_id, reviewer_id, accepted, declaration FROM scripted_replies ORDER BY 1, 2").fetchall()
+    assert rows == sqlite3.connect(tmp_path / "b.db").execute(
+        "SELECT manuscript_id, reviewer_id, accepted, declaration FROM scripted_replies ORDER BY 1, 2").fetchall()
+    accepted = [Declaration.model_validate_json(d) for _, _, ok, d in rows if ok]
+    assert accepted and all(d is None for _, _, ok, d in rows if not ok)
+    assert any(not d.none_declared for d in accepted) and any(d.none_declared for d in accepted)

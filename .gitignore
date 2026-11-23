@@ -8,7 +8,8 @@ data/outbox/
 .pytest_cache/
 .env
 
-# Generated realistic dataset (python -m data.generate_sample --profile realistic)
+# Generated dataset (python -m data.generate_sample); data/*.db is ignored above
+data/ground_truth.json
 data/reviewguard_realistic.db*
 data/ground_truth_realistic.json
 data/*.expertise-index.pkl

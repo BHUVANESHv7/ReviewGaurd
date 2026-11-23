@@ -33,19 +33,19 @@ Publisher tools such as Elsevier Find Reviewers and Prophy already flag some con
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-python -m data.generate_sample          # builds data/reviewguard.db with planted test cases
+python -m data.generate_sample          # builds data/reviewguard.db: 5,000 people, 60 manuscripts (~7 s)
 uvicorn app.api:app --port 8000         # open http://localhost:8000
 ```
 
 Command line, no server needed:
 
 ```bash
-python -m scripts.run_demo MS-001             # runs until the approval gate
-python -m scripts.run_demo MS-001 --years 5   # 5-year co-authorship policy
-python -m scripts.run_demo MS-001 --approve 2 # approve the top 2 and send (mock outbox: data/outbox/)
-python -m pytest -q                           # 64 tests: unit, MCP integration, workflow, HTTP
-python -m scripts.ui_screenshots              # drives the UI in headless Chromium -> design/screenshots/
-python -m scripts.evaluate                    # writes reports/evaluation.md
+python -m scripts.run_demo MS-R001             # runs until the approval gate
+python -m scripts.run_demo MS-R001 --years 5   # 5-year co-authorship policy
+python -m scripts.run_demo MS-R001 --approve 2 # approve the top 2 and send (mock outbox: data/outbox/)
+python -m pytest -q                            # unit, MCP integration, workflow, HTTP (own test fixture)
+python -m scripts.ui_screenshots               # drives the UI in headless Chromium -> design/screenshots/
+python -m scripts.evaluate                     # scores the dataset against the oracle -> reports/
 ```
 
 **Optional real LLM.** It runs fully offline by default, using deterministic fallbacks. To use a real model,
@@ -139,9 +139,10 @@ directly keep working. Justifications are stored in the run's approval state and
 
 ### Screenshots
 
-`python -m scripts.ui_screenshots` runs the whole flow at 1440×900 and 390×844 against fresh databases. It goes
+`python -m scripts.ui_screenshots` runs the whole flow at 1440×900 and 390×844 against fresh copies of the
+planted test fixture (so each screen shows a known case). It goes
 queue → MS-001 → 3-year run → live pipeline → review → dossier → override a FLAG with a justification → approve →
-invitations → check replies (the demo inbox delivers scripted ones; the overridden R3 reviewer declared nothing, so it
+invitations → check replies (the mock inbox delivers scripted ones; the overridden R3 reviewer declared nothing, so it
 needs attention) → record a reply by hand (a co-authorship our data lacks: a data gap) → dossier with declaration and
 coverage → report → audit with data coverage → policy, then MS-001 with a 5-year window, MS-007 (unresolved author: empty
 shortlist with an explanation), MS-008 (injection banner), and a run started with `RG_CRASH_BEFORE=rank_candidates`
@@ -164,7 +165,7 @@ Mobile: ![Queue](design/screenshots/mobile-01-queue.png) ![Review](design/screen
 A run ends when invitations are sent; replies come later. When a reviewer accepts, they declare their competing
 interests as structured items: a type (co-authorship, institution, advisor/student, family, personal, financial,
 other), which manuscript author, an optional year and a note. The editor records a reply on the Invitations page
-(or the demo inbox delivers a scripted one), then **Check replies**:
+(or the mock inbox delivers a scripted one), then **Check replies**:
 
 1. fetches replies through editorial-mcp (`list_reviewer_responses`);
 2. re-checks each accepting reviewer, and the manuscript authors, **on current data**, without touching the run's
@@ -286,25 +287,31 @@ UNVERIFIED need an explicit, audited editor override.
 Fault injection without code changes: `RG_FAULTS="get_coauthors=error:0.3,get_affiliations=slow:2"`
 (see `mcp_servers/faults.py`).
 
-## Datasets
+## Dataset
 
-| | `small` (default) | `realistic` |
-|---|---|---|
-| Command | `python -m data.generate_sample` | `python -m data.generate_sample --profile realistic [--seed 42] [--authors 5000]` |
-| Output | `data/reviewguard.db`, `data/ground_truth.json` (committed) | `data/reviewguard_realistic.db`, `data/ground_truth_realistic.json` (generated, git-ignored; ~5 s) |
-| People | 538 authors, manuscript authors isolated from everyone else | 5,000 true people, 5,136 records, 333 institutions, 25k papers, 10 consortium papers |
-| Ground truth | 37 planted cases, labelled by construction | an independent oracle (`data/oracle.py`) on the true world |
-| Text | templated titles, one topic per person | 12 fields (ML, genomics, materials, quantum chemistry, epidemiology, economics of AI, HCI...), 40+ terms each, 20 title templates, synonyms, interdisciplinary people |
-| Noise | none | name variants, split profiles, common-name collisions, missing affiliations and end years, stale emails, off-by-one years, missing ORCIDs; every item logged |
-| Used by | all tests, `scripts.evaluate` | `scripts.evaluate --dataset realistic`, `tests/test_realistic.py` |
+The app runs on one dataset: `python -m data.generate_sample` builds it into `data/reviewguard.db` (the default
+`RG_DB_PATH`) with its ground truth in `data/ground_truth.json`, both generated and git-ignored. Options:
+`--seed` (default 42), `--authors` (default 5,000), `--db`. It runs three deterministic steps in about 7 s:
 
-The small set proves the rules and plumbing do what they specify; its 100% is circular by design. The realistic
-set measures them honestly. `data/realistic.py` keeps a latent true world (mixed expertise vectors, careers with
-gaps and dual affiliations, advisors, research groups, long-term collaborators with preferential attachment,
-consortium papers) and writes only a noisy view to the database. Its 60 manuscripts are written by people inside
-the population, so conflicts arise organically; authors are given by name only, ORCID or email; suggested
-reviewers include legitimate ones, free-mail and look-alike domains, the authors' own co-authors and people who
-do not exist; five abstracts carry prompt-injection variants.
+1. **The world and its noisy view** (`data/realistic.py`): 5,000 true people (5,136 records), 333 institutions,
+   12 fields (ML, genomics, materials, quantum chemistry, epidemiology, economics of AI, HCI...), ~25,000 papers
+   including 10 consortium papers, and 60 manuscripts (36 single-topic, 16 interdisciplinary, 8 niche).
+2. **Record linkage** (`data/link_records.py`, see step 2 below): links records that are probably the same person.
+3. **Scripted reviewer replies** (`data/realistic_replies.py`): the mock inbox's replies, planned from the true
+   world. Truly conflicted reviewers declare the link half the time; others declare nothing or, now and then, a
+   relationship publication data can't show (a former supervisor). About 8% decline.
+
+`data/realistic.py` keeps a latent true world (mixed expertise vectors, careers with gaps and dual affiliations,
+advisors, research groups, long-term collaborators with preferential attachment, consortium papers) and writes
+only a noisy view to the database: name variants, split profiles, common-name collisions, missing affiliations
+and end years, stale emails, off-by-one years and missing ORCIDs, every item logged. Its manuscripts are written
+by people inside the population, so conflicts arise organically; authors are given by name only, ORCID or email;
+suggested reviewers include legitimate ones, free-mail and look-alike domains, the authors' own co-authors and
+people who do not exist; five abstracts carry prompt-injection variants.
+
+**Tests use their own fixture.** `tests/fixtures/planted_data.py` builds a small database (538 authors,
+8 manuscripts) with 37 hand-planted cases, each with one known verdict, so every rule is tested exactly. The app
+and its documentation don't use it; `python -m scripts.evaluate --dataset planted` reports on it.
 
 `data/oracle.py` does not import the app. It re-implements the written policy (R1-R5, R7 at 3 and 5 years) on
 the **true** world, labels links that exist only through large-collaboration papers, and lists possible reasons
@@ -379,12 +386,14 @@ Each change was evaluated on seeds 42 (development) and 7 and 99 (held out) with
   - *The two settings* differ in only 5 (3 y) and 8 (5 y) verdicts, because most linked hits go through a
     possible link or a candidate who is UNVERIFIED for another reason anyway. UNVERIFIED stays the default:
     trusting a link can never hide a conflict, while a wrong link given CONFLICT would remove a good reviewer.
-  - *Without the job* (any database where it has not run, including the small set) behaviour is unchanged.
+  - *Without the job* (any database where it has not run, including the test fixture) behaviour is unchanged.
   - The evaluation runs the job with `--link-records`.
 
-## Evaluation (`reports/evaluation.md`)
+## Rule checks on the planted test fixture (`reports/evaluation.md`)
 
-On the synthetic dataset (8 manuscripts, 538 authors, 1,789 papers, 37 planted cases):
+`python -m scripts.evaluate --dataset planted`, on the test fixture (8 manuscripts, 538 authors, 1,789 papers,
+37 planted cases). This proves the rules and plumbing do what they specify; its 100% is circular by design. The
+dataset results above measure them honestly.
 
 - **Conflict detection:** 232 candidates vetted per policy; every verdict matched ground truth at both
   3 and 5 years; **0 unsafe misses**.
@@ -428,7 +437,7 @@ show that real-world author data is clean.
 - Conflicts outside publication data (advisor, friendship, competing grants, personal disputes) can't be
   detected by the rules. They surface only when a reviewer declares them; ReviewGuard records and compares those
   declarations, but cannot check them.
-- Reviewer replies in the demo are scripted. They test the reconciliation logic, not how honestly real reviewers
+- Reviewer replies in the mock inbox are scripted. They test the reconciliation logic, not how honestly real reviewers
   declare. Coverage numbers become meaningful only with real replies over time.
 - Name disambiguation is only as good as the source data. The same-name rule reduces the risk but doesn't
   remove it. Record linkage finds split records only when their names are compatible forms and they share
@@ -448,11 +457,12 @@ app/            api.py, jobs.py, reconciliation.py, config.py, db.py, schemas.py
   graph/        engine.py (runtime), workflow.py (nodes and edges)
   static/       index.html, css/app.css, js/ (app.js router, api.js, util.js, views/)
 mcp_servers/    authors_mcp/ (server + expertise index), editorial_mcp/, faults.py
-data/           generate_sample.py (--profile small|realistic), realistic.py, realistic_vocab.py, oracle.py,
+data/           generate_sample.py (builds the dataset), realistic.py, realistic_vocab.py, realistic_replies.py,
+                oracle.py,
                 link_records.py (record-linkage job), ingest_openalex.py, ground_truth.json
 config/         policy.yaml
 scripts/        run_demo.py, evaluate.py, ui_screenshots.py
-tests/          test_rules, test_llm, test_mcp, test_workflow, test_api, test_ui_backend, test_reconcile,
+tests/          fixtures/ (planted test data + ground truth), test_rules, test_llm, test_mcp, test_workflow, test_api, test_ui_backend, test_reconcile,
                 test_responses, test_reconciliation_service, test_coverage, test_config, test_realistic,
                 test_injection, test_name_variants, test_linkage
 reports/        evaluation.md / .json, evaluation_realistic.md / .json (+ _notes.md, the hand-written reading)
