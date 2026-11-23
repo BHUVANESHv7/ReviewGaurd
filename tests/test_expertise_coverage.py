@@ -204,3 +204,15 @@ def test_panel_endpoint(server):  # noqa: F811
     assert r.status_code == 422 and "CONFLICT" in r.json()["error"]
     assert requests.post(f"{server}/api/runs/{rid}/panel", json={"size": 99}).status_code == 422
     assert requests.post(f"{server}/api/runs/nope/panel", json={}).status_code == 404
+
+
+def test_labels_a_model_appends_are_stripped_from_component_names():
+    t = heuristic_topics("A title here", "Some abstract text about graphs.", ["graph learning", "chemistry"])
+    t.components = [ResearchComponent(name="drought monitoring application", kind="application"),
+                    ResearchComponent(name="open-domain question answering secondary task", kind="application"),
+                    ResearchComponent(name="Drought monitoring", kind="application"),  # duplicate after cleaning
+                    ResearchComponent(name="multi-task learning", kind="method"),
+                    ResearchComponent(name="domain adaptation", kind="method")]
+    names = [c.name for c in components_for({"title": "x", "abstract": "y", "keywords": []}, t)]
+    assert names == ["drought monitoring", "open-domain question answering", "multi-task learning",
+                     "domain adaptation"]

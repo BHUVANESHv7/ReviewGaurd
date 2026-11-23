@@ -204,3 +204,26 @@ def test_all_keys_rejected_opens_the_breaker_without_leaking_keys(env, monkeypat
     row = store.one("SELECT * FROM llm_calls WHERE ok=0")
     assert "key 1/2 rejected" in row["error"] and "key 2/2 rejected" in row["error"]
     assert "gsk_secret" not in row["error"]
+
+
+def test_ranker_reason_with_a_gendered_pronoun_is_replaced(env):
+    """Gender is unknown, so a model-written reason that guesses one never reaches an invitation email."""
+    from app.agents import invitation_ranker
+    from app.schemas import Candidate, ConflictReport, MatchedWork, Policy, RankerReasons, Verdict
+
+    class Ctx:
+        policy = Policy()
+
+        class llm:
+            @staticmethod
+            async def complete_json(agent, system, user, schema, fallback):
+                return RankerReasons(reasons={"A": "She wrote the key paper.", "B": "They wrote the key paper."}), "x"
+
+    cands = {cid: Candidate(author_id=cid, name=f"Person {cid}", matched_works=[
+        MatchedWork(work_id="W1", title="A paper", year=2024, score=0.5)]) for cid in "AB"}
+    reps = {cid: ConflictReport(candidate_id=cid, candidate_name=f"Person {cid}", verdict=Verdict.CLEAR,
+                                active_reviews=0, expertise=0.9 if cid == "A" else 0.8) for cid in "AB"}
+    ranked, _ = asyncio.run(invitation_ranker.run(Ctx(), {"title": "T"}, cands, reps))
+    by = {r.author_id: r.reason for r in ranked}
+    assert by["B"] == "They wrote the key paper."
+    assert by["A"].startswith("Strong topical match") and "She" not in by["A"]

@@ -8,6 +8,7 @@ and fill any missing reason from a template).
 from __future__ import annotations
 
 import json
+import re
 
 from app.agents import topic_extractor
 from app.agents.base import RunContext
@@ -21,7 +22,11 @@ from app.schemas import (
 SYSTEM = """You are the Invitation Ranker in a reviewer-matching system. For each candidate, write ONE short,
 factual sentence (max 30 words) telling a journal editor why this person is a good reviewer for the
 manuscript, citing their most relevant paper title and their current review load. Do not invent facts.
-Return reasons keyed by candidate id."""
+Refer to each person by name or as "they"; never use gendered pronouns (he, she, his, her), since gender is
+not known. Return reasons keyed by candidate id."""
+
+
+GENDERED = re.compile(r"\b(he|she|him|his|her|hers|himself|herself)\b", re.I)
 
 
 def _template_reason(c: Candidate, r: ConflictReport) -> str:
@@ -71,7 +76,9 @@ async def run(ctx: RunContext, manuscript: dict, candidates: dict[str, Candidate
     reasons, provider = await ctx.llm.complete_json("invitation_ranker", SYSTEM, user, RankerReasons, fallback)
     ranked = []
     for i, (score, cid, avail) in enumerate(top, start=1):
-        reason = reasons.reasons.get(cid) or _template_reason(candidates[cid], reports[cid])
+        reason = reasons.reasons.get(cid)
+        if not reason or GENDERED.search(reason):  # gender is unknown: never let a guessed pronoun into an email
+            reason = _template_reason(candidates[cid], reports[cid])
         ranked.append(RankedInvitation(author_id=cid, name=candidates[cid].name, rank=i, score=score,
                                        expertise=reports[cid].expertise, availability=round(avail, 3), reason=reason))
     return ranked, provider
