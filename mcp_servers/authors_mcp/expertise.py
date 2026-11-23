@@ -150,6 +150,64 @@ class ExpertiseIndex:
         return out
 
 
+# ---------------------------------------------------------------- component scores --
+STRENGTH_PAPERS = 2        # an author's strength in a component: mean similarity of their 2 best-matching papers
+REFERENCE_PERCENTILE = 99  # score 100 = the strength of the top 1% of authors in the database for that component
+
+
+def _author_rows(index: "ExpertiseIndex") -> dict[str, np.ndarray]:
+    rows = getattr(index, "_rows_cache", None)
+    if rows is None:
+        rows = {a: np.array([index.work_row[w] for w in index.author_works[a]], dtype=int) for a in index.author_ids}
+        index._rows_cache = rows
+    return rows
+
+
+def component_scores(index: "ExpertiseIndex", components: list[str], author_ids: list[str],
+                     n_evidence: int = 3) -> dict:
+    """Score each author 0-100 on each manuscript component, from their own recent papers.
+
+    For a component, every indexed paper gets its TF-IDF cosine similarity to the component phrase (the same
+    vectoriser as the expertise search). An author's strength is the mean of their two best similarities (one
+    matching paper counts half), so a sustained record beats a single paper. The score compares that strength
+    with the top 1% of authors in the whole database: 100 means "as strong as the field's top 1%". Each score
+    lists the papers it rests on. Deterministic; no model is trained and no LLM is involved."""
+    rows = _author_rows(index)
+    pos = {a: i for i, a in enumerate(index.author_ids)}
+    out = {a: [] for a in author_ids}
+    reference, support = {}, {}
+    for comp in components:
+        sims = (index.work_matrix @ index.vec.transform([comp]).T).toarray().ravel()             if index.work_matrix is not None else np.zeros(0)
+        support[comp] = int((sims > 0).sum())
+        strength = np.zeros(len(index.author_ids))
+        for i, a in enumerate(index.author_ids):
+            best = np.sort(sims[rows[a]])[::-1][:STRENGTH_PAPERS]
+            strength[i] = float(best.sum()) / STRENGTH_PAPERS
+        ref = float(np.percentile(strength, REFERENCE_PERCENTILE)) if len(strength) else 0.0
+        if ref <= 0:  # a rare component: fewer than 1% of authors match at all, so the best one sets the scale
+            ref = float(strength.max()) if len(strength) else 0.0
+        reference[comp] = round(ref, 6)
+        for a in author_ids:
+            i = pos.get(a)
+            if i is None or ref <= 0:
+                out[a].append({"component": comp, "score": 0, "evidence": []})
+                continue
+            r = rows[a]
+            order = np.argsort(-sims[r], kind="stable")[:n_evidence]
+            ev = []
+            for j in order:
+                sim = float(sims[r[int(j)]])
+                if sim <= 0:
+                    break
+                w = index.works[index.work_ids[r[int(j)]]]
+                ev.append({"work_id": w["work_id"], "title": w["title"], "year": w["year"],
+                           "similarity": round(sim, 4)})
+            out[a].append({"component": comp, "score": int(round(100 * min(1.0, strength[i] / ref))),
+                           "evidence": ev})
+    return {"components": list(components), "reference": reference, "supporting_papers": support,
+            "authors": [{"author_id": a, "scores": out[a]} for a in author_ids]}
+
+
 def content_signature(conn: sqlite3.Connection) -> str:
     """Hash of everything the index is built from (works, authorships, author names)."""
     h = hashlib.sha256()

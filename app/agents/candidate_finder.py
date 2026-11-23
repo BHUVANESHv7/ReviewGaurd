@@ -7,6 +7,7 @@ than silently disappearing.
 """
 from __future__ import annotations
 
+from app.agents import topic_extractor
 from app.agents.base import RunContext
 from app.schemas import Candidate, FindAuthorsResult, ManuscriptTopics, SearchExpertsResult
 
@@ -23,6 +24,22 @@ async def run(ctx: RunContext, manuscript: dict, topics: ManuscriptTopics, exclu
     for h in res.hits:
         cands[h.author_id] = Candidate(author_id=h.author_id, name=h.name, expertise=h.score, search_rank=h.rank,
                                        sources=["search"], matched_works=h.matched_works)
+
+    # Experts for each research component (method, application, ...): a whole-paper search favours the dominant
+    # topic, so a panel that must cover every component needs its own candidates. They are vetted like everyone
+    # else; their whole-paper expertise is unknown (0), so they rarely enter the top-N shortlist on their own.
+    if p.component_candidates:
+        for comp in topic_extractor.components_for(manuscript, topics):
+            res_c = await ctx.toolbox.call("search_experts", {"query": comp.name, "top_k": p.component_candidates,
+                                                              "exclude_ids": exclude_ids}, SearchExpertsResult,
+                                           agent="candidate_finder")
+            for h in res_c.hits:
+                c = cands.get(h.author_id)
+                if c is None:
+                    c = cands[h.author_id] = Candidate(author_id=h.author_id, name=h.name, sources=["component"],
+                                                       matched_works=h.matched_works)
+                if comp.name not in c.components:
+                    c.components.append(comp.name)
 
     for s in manuscript.get("suggested_reviewers", []):
         found = await ctx.toolbox.call("find_authors", {"email": s["email"]}, FindAuthorsResult,

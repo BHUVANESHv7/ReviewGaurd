@@ -79,6 +79,7 @@ export function hydrateIcons(root = document) {
 }
 
 // -------------------------------------------------------- vocabulary -----
+export const SOURCE_LABEL = { search: "Search match", suggested: "Author-suggested", component: "Component match" };
 export const VERDICT_ICON = { CLEAR: "check", FLAG: "triangle", UNVERIFIED: "question", CONFLICT: "octagonX", OVERLOADED: "cycle" };
 export function verdictBadge(v, extra = "") {
   const label = v === "UNVERIFIED" ? "Unverified" : v.charAt(0) + v.slice(1).toLowerCase();

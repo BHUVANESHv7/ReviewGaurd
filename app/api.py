@@ -29,7 +29,8 @@ from app.db import Store
 from app import reconciliation
 from app.jobs import JobManager, RunError, run_view
 from app.observability import run_report, setup_logging
-from app.schemas import ApproveRequest, CreateManuscript, Policy, RecordResponse, StartRun
+from app.expertise import panel as panel_optimizer
+from app.schemas import ApproveRequest, CreateManuscript, PanelRequest, Policy, RecordResponse, StartRun
 
 TERMINAL = {"completed", "completed_with_errors", "failed", "awaiting_approval"}
 
@@ -261,6 +262,27 @@ async def approve_run(request: Request):
 
 
 @handle
+async def expertise_panel(request: Request):
+    """Recompute the complementary panel for the editor's size and additions/removals. Uses the run's stored
+    coverage matrix (no new lookups); conflict eligibility is unchanged and CONFLICT reviewers can't be added."""
+    rid = request.path_params["rid"]
+    body = await _body(request, PanelRequest)
+    store: Store = request.app.state.store
+    row = store.one("SELECT state, policy FROM runs WHERE id=?", (rid,))
+    if not row:
+        raise RunError(f"run {rid} not found", 404)
+    cov = (json.loads(row["state"]) if row["state"] else {}).get("expertise_coverage")
+    if not cov or cov.get("error") or "matrix" not in cov:
+        raise RunError("this run has no expertise coverage (not ranked yet, or scores were unavailable)", 409)
+    try:
+        result = panel_optimizer.select(cov, Policy.model_validate_json(row["policy"]), body.size, body.include,
+                                        body.exclude)
+    except panel_optimizer.PanelError as e:
+        raise RunError(str(e), 422)
+    return JSONResponse(result)
+
+
+@handle
 async def resume_run(request: Request):
     rid = request.path_params["rid"]
     jobs: JobManager = request.app.state.jobs
@@ -350,6 +372,7 @@ routes = [
     Route("/api/runs/{rid}", get_run), Route("/api/runs/{rid}/events", events),
     Route("/api/runs/{rid}/approve", approve_run, methods=["POST"]),
     Route("/api/runs/{rid}/resume", resume_run, methods=["POST"]),
+    Route("/api/runs/{rid}/panel", expertise_panel, methods=["POST"]),
     Route("/api/runs/{rid}/responses", list_replies, methods=["GET"]),
     Route("/api/runs/{rid}/responses", record_reply, methods=["POST"]),
     Route("/api/runs/{rid}/reconcile", reconcile_replies, methods=["POST"]),

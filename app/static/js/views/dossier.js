@@ -3,7 +3,7 @@ import { MIN_JUSTIFICATION } from "../constants.js";
 import { OUTCOME, REPLY, chip } from "../recon.js";
 import { justOk, needsOverride, selection } from "../selection.js";
 import {
-  RULES, VERDICT_ICON, avatar, enc, fmtScore, html, icon, overloadBadge, plural, ruleChip, verdictBadge,
+  RULES, SOURCE_LABEL, VERDICT_ICON, avatar, enc, fmtScore, html, icon, overloadBadge, plural, ruleChip, verdictBadge,
 } from "../util.js";
 
 const KIND_ICON = { paper: "file", institution: "building", bridge: "users", email: "mail", data: "info", identity: "id" };
@@ -128,7 +128,7 @@ export function dossierHtml(d, view) {
         ${prof.orcid ? html`<span class="chip">${icon("id")}ORCID ${prof.orcid}</span>` : html`<span class="chip v-UNVERIFIED">${icon("id")}No ORCID</span>`}
         ${prof.email_domain ? html`<span class="chip">${icon("mail")}@${prof.email_domain}</span>` : ""}
         ${prof.papers_indexed != null ? html`<span class="chip">${icon("book")}${plural(prof.papers_indexed, "paper")} indexed</span>` : ""}
-        ${(rep.sources || []).map((s) => html`<span class="chip ${s === "suggested" ? "v-FLAG" : ""}">${s === "suggested" ? "Author-suggested" : "Search match"}</span>`)}
+        ${(rep.sources || []).map((s) => html`<span class="chip ${s === "suggested" ? "v-FLAG" : ""}">${SOURCE_LABEL[s] || s}</span>`)}
       </div>
     </div>
   </div>

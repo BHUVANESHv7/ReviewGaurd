@@ -601,3 +601,38 @@ table.data tr.bad td { background: #fff8f7; }
   .decl-item > .field:has([data-f="year"]) { grid-column: 1; }
   .tiles.tiles-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ---------------------------------------------------- research expertise coverage --- */
+/* Blue scale for expertise (not the verdict colours); the level is always written out too. */
+:root { --heat-hi: #c7d7ee; --heat-hi-ink: #0f2c55; --heat-mid: #e6edf8; --heat-mid-ink: #23406b; }
+.btn-sm { min-height: 32px; padding: 4px 10px; font-size: 12px; }
+.panel-controls { flex-wrap: wrap; gap: 12px; align-items: center; }
+.panel-list { list-style: none; display: flex; flex-direction: column; gap: 10px; padding: 0; margin: 0; }
+.panel-member { border: 1px solid var(--line); border-radius: var(--r-lg); padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.panel-member .evidence-more summary { cursor: pointer; color: var(--navy); }
+.panel-member .evidence-more .works { margin-top: 6px; }
+ul.plain { list-style: none; padding: 0; margin: 4px 0 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+table.heatmap th, table.heatmap td { vertical-align: middle; }
+table.heatmap .heat-comp { white-space: normal; min-width: 160px; max-width: 220px; text-transform: none; letter-spacing: 0;
+  font: 600 13px/18px var(--font-sans, inherit); color: var(--ink, inherit); background: var(--surface); }
+table.heatmap .heat-comp .label-sm { display: block; }
+table.heatmap th.heat-col { white-space: normal; min-width: 108px; max-width: 140px; text-transform: none; letter-spacing: 0;
+  font: 500 12px/16px var(--font-sans, inherit); vertical-align: top; }
+table.heatmap th.heat-col > * { display: block; margin-top: 3px; }
+table.heatmap th.heat-col .chip { display: inline-flex; }
+table.heatmap th.in-panel { box-shadow: inset 0 3px 0 var(--navy); background: var(--surface-low); }
+table.heatmap .heat-name { font-weight: 600; overflow-wrap: anywhere; }
+table.heatmap .heat-load { color: var(--slate); font-family: var(--font-mono); font-size: 11px; }
+table.heatmap .heat-tag { font: 600 10px/14px var(--font-mono); text-transform: uppercase; letter-spacing: .05em; color: var(--navy); }
+table.heatmap td.heat { padding: 4px; }
+.heat-cell { width: 100%; min-height: 44px; border: 1px solid transparent; border-radius: var(--r); background: transparent;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; cursor: pointer; font: inherit; color: var(--slate); }
+.heat-cell:hover, .heat-cell:focus-visible { border-color: var(--navy); }
+.heat-cell.on { border-color: var(--navy); box-shadow: 0 0 0 2px var(--navy) inset; }
+.heat-score { font: 700 14px/18px var(--font-mono); }
+.heat-level { font-size: 10px; line-height: 12px; text-transform: uppercase; letter-spacing: .05em; }
+td.heat.high .heat-cell { background: var(--heat-hi); color: var(--heat-hi-ink); }
+td.heat.medium .heat-cell { background: var(--heat-mid); color: var(--heat-mid-ink); }
+td.heat.low .heat-cell { color: var(--slate); }
+td.heat.excluded .heat-cell, table.heatmap th.excluded { opacity: .55; }
+td.heat.excluded .heat-cell { background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgba(194, 51, 56, .08) 6px 8px); }

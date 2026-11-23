@@ -26,6 +26,11 @@ const SECTIONS = [
     ["max_active_reviews", "R8 · Review limit", "number",
       "Reviewers with this many active reviews are shown as overloaded and not ranked. This is a badge, not a verdict.", { min: 1, max: 20 }],
   ]],
+  ["Expertise coverage", [
+    ["panel_size", "Panel size", "number", "How many reviewers the complementary panel should have (the journal's required reviewer count).", { min: 1, max: 10 }],
+    ["expertise_high", "High expertise from score", "number", "Component scores (0-100, where 100 = as strong as the field's top 1% of authors) at or above this are High.", { min: 1, max: 100 }],
+    ["expertise_medium", "Medium expertise from score", "number", "Scores at or above this are Medium; a component counts as covered only from Medium. Below it: Low.", { min: 1, max: 100 }],
+  ]],
   ["Search and ranking", [
     ["candidate_pool", "Candidate pool", "number", "How many experts the first search returns.", { min: 5, max: 200 }],
     ["min_clear_candidates", "Minimum usable CLEAR candidates", "number",

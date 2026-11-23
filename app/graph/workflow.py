@@ -128,7 +128,10 @@ async def n_rank_candidates(state: dict, ctx: RunContext) -> dict:
     ctx.tracer.emit("shortlist", "invitation_ranker", provider=provider,
                     shortlist=[(r.author_id, r.name, r.score) for r in ranked],
                     **{k: len(v) for k, v in cats.items()})
-    return {"shortlist": [r.model_dump() for r in ranked], "categories": cats, "ranker_provider": provider}
+    panel = await invitation_ranker.expertise_panel(ctx, state["manuscript"],
+                                                    ManuscriptTopics.model_validate(state["topics"]), cands, reports)
+    return {"shortlist": [r.model_dump() for r in ranked], "categories": cats, "ranker_provider": provider,
+            "expertise_coverage": panel}
 
 
 async def n_send_invitations(state: dict, ctx: RunContext) -> dict:

@@ -226,6 +226,7 @@ def run_view(store: Store, run_id: str) -> dict:
         "send_errors": state.get("send_errors", []),
         "injection_detected": state.get("injection_detected", False),
         "ranker_provider": state.get("ranker_provider"),
+        "expertise_coverage": state.get("expertise_coverage"),
         "created_at": row["created_at"], "updated_at": row["updated_at"],
         "progress": run_progress(store, run_id, row["status"], row["next_node"], state),
         "coverage": run_coverage(state.get("reports", {}), [i["reviewer_id"] for i in state.get("invitations", [])]),

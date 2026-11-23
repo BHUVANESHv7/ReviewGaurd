@@ -3,10 +3,11 @@ import { api } from "../api.js";
 import { MIN_JUSTIFICATION } from "../constants.js";
 import { justOk, needsOverride, selection } from "../selection.js";
 import {
-  INJECTION_TEXT, announce, avatar, emptyState, enc, errorState, fmtScore, hydrateIcons, html, icon, isInjectionWarning,
+  INJECTION_TEXT, SOURCE_LABEL, announce, avatar, emptyState, enc, errorState, fmtScore, hydrateIcons, html, icon, isInjectionWarning,
   loading, mount, overloadBadge, plural, ruleChip, statusPill, store, verdictBadge,
 } from "../util.js";
 import { dossierHtml, evidenceList } from "./dossier.js";
+import { mountExpertise } from "./expertise.js";
 
 export const key = (p) => `review:${p.id}`;
 
@@ -76,7 +77,7 @@ export async function render(ctx) {
   }
 
   function sources(rep) {
-    return html`${(rep.sources || []).map((s) => html`<span class="chip ${s === "suggested" ? "v-FLAG" : ""}">${s === "suggested" ? "Author-suggested" : "Search match"}</span>`)}`;
+    return html`${(rep.sources || []).map((s) => html`<span class="chip ${s === "suggested" ? "v-FLAG" : ""}">${SOURCE_LABEL[s] || s}</span>`)}`;
   }
   function load(rep) {
     const lim = view.policy.max_active_reviews;
@@ -285,6 +286,8 @@ export async function render(ctx) {
           ${g.rec.length ? g.rec.map(recCard) : emptyShortlistExplanation(sec)}
         </section>
 
+        <div id="x-coverage"></div>
+
         ${sec.sugg.length || sec.suggShort.length ? html`<section class="stack-sm" aria-labelledby="h-sugg" id="author-suggested">
           <div class="group-head"><h2 id="h-sugg">${icon("user")}Author-suggested reviewers</h2>
             <span class="label-sm">${["CLEAR", "FLAG", "UNVERIFIED", "CONFLICT"].map((v) => [v, g.suggAll.filter((r) => r.verdict === v).length])
@@ -334,6 +337,15 @@ export async function render(ctx) {
           (<span id="approve-count">0</span>)</span></button>
       </div></div>` : ""}`);
     if (canAct()) main.querySelector("#groups").style.paddingBottom = "120px";
+    mountExpertise(main.querySelector("#x-coverage"), {
+      rid, view, canAct, dossierHref,
+      onUsePanel(ids) {
+        selection.clear(rid);
+        ids.forEach((id) => selection.set(rid, id, true));
+        draw();
+        main.querySelector("#approve-bar")?.scrollIntoView({ block: "nearest" });
+      },
+    });
     updateBar();
     hydrateIcons(main);
   }

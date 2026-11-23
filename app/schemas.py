@@ -32,6 +32,18 @@ class Policy(BaseModel):
     max_widen_rounds: int = Field(2, ge=0, le=5)
     min_clear_candidates: int = Field(3, ge=1, le=20)
     shortlist_size: int = Field(5, ge=1, le=20)
+    # Research expertise coverage (app/expertise): reviewers per panel, and the 0-100 scores at which a
+    # reviewer's expertise in a manuscript component counts as High / Medium (below Medium: Low).
+    panel_size: int = Field(3, ge=1, le=10)
+    component_candidates: int = Field(3, ge=0, le=10)  # extra candidates searched per component (0 = off)
+    expertise_high: int = Field(70, ge=1, le=100)
+    expertise_medium: int = Field(40, ge=1, le=100)
+
+    @model_validator(mode="after")
+    def _levels_in_order(self) -> "Policy":
+        if self.expertise_medium >= self.expertise_high:
+            raise ValueError("expertise_medium must be lower than expertise_high")
+        return self
     vetting_concurrency: int = Field(5, ge=1, le=50)
     weight_expertise: float = Field(0.7, ge=0, le=1)
     weight_availability: float = Field(0.3, ge=0, le=1)
@@ -107,12 +119,23 @@ class ConflictReport(BaseModel):
 
 
 # ------------------------------------------------------------ agent I/O -----
+ComponentKind = Literal["topic", "method", "application", "data", "evaluation"]
+
+
+class ResearchComponent(BaseModel):
+    """One part of a manuscript a reviewer must be able to judge (e.g. the method, the application domain)."""
+    name: str = Field(..., min_length=2, max_length=60)
+    kind: ComponentKind = "topic"
+
+
 class ManuscriptTopics(BaseModel):
     """Topic Extractor output. Tight limits double as prompt-injection hygiene."""
     field: str = Field(..., min_length=2, max_length=80)
     topics: list[str] = Field(..., min_length=1, max_length=8)
     keywords: list[str] = Field(..., min_length=2, max_length=12)
     search_query: str = Field(..., min_length=3, max_length=400)
+    # Research components for expertise coverage. Optional: when empty they are derived from the keywords.
+    components: list[ResearchComponent] = Field(default_factory=list, max_length=8)
 
     @field_validator("topics", "keywords")
     @classmethod
@@ -136,9 +159,10 @@ class Candidate(BaseModel):
     name: str
     expertise: float = 0.0
     search_rank: int | None = None
-    sources: list[Literal["search", "suggested"]] = Field(default_factory=list)
+    sources: list[Literal["search", "suggested", "component"]] = Field(default_factory=list)
     suggested_email: str | None = None
     matched_works: list[MatchedWork] = Field(default_factory=list)
+    components: list[str] = Field(default_factory=list)  # research components whose own search found them
 
 
 class RankedInvitation(BaseModel):
@@ -162,6 +186,32 @@ class RankerReasons(BaseModel):
 
 
 # ----------------------------------------------------------- MCP results ----
+class ComponentEvidence(BaseModel):
+    work_id: str
+    title: str
+    year: int
+    similarity: float
+
+
+class ComponentScore(BaseModel):
+    """How well one author's papers match one manuscript component (authors-mcp score_components)."""
+    component: str
+    score: int = Field(..., ge=0, le=100)  # 100 = as strong as the field's top 1% of authors (or stronger)
+    evidence: list[ComponentEvidence] = Field(default_factory=list)
+
+
+class AuthorComponentScores(BaseModel):
+    author_id: str
+    scores: list[ComponentScore]
+
+
+class ComponentScoresResult(BaseModel):
+    components: list[str]
+    reference: dict[str, float]           # per component: the top-1% author strength that scores 100
+    supporting_papers: dict[str, int]     # per component: papers in the database with any match
+    authors: list[AuthorComponentScores]
+
+
 class ExpertHit(BaseModel):
     author_id: str
     name: str
@@ -282,6 +332,14 @@ class StartRun(BaseModel):
     model_config = ConfigDict(extra="forbid")
     manuscript_id: str
     policy_overrides: dict = Field(default_factory=dict)
+
+
+class PanelRequest(BaseModel):
+    """Editor's adjustments to the expertise panel: size, reviewers added by hand, reviewers removed."""
+    model_config = ConfigDict(extra="forbid")
+    size: int | None = Field(None, ge=1, le=10)
+    include: list[str] = Field(default_factory=list, max_length=10)
+    exclude: list[str] = Field(default_factory=list, max_length=200)
 
 
 class ApproveRequest(BaseModel):

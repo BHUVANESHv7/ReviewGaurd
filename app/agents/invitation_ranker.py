@@ -9,8 +9,14 @@ from __future__ import annotations
 
 import json
 
+from app.agents import topic_extractor
 from app.agents.base import RunContext
-from app.schemas import Candidate, ConflictReport, RankedInvitation, RankerReasons, Verdict
+from app.expertise import coverage as expertise_coverage
+from app.expertise import panel as panel_optimizer
+from app.mcp_client import ToolError, ToolUnavailable
+from app.schemas import (
+    Candidate, ComponentScoresResult, ConflictReport, ManuscriptTopics, RankedInvitation, RankerReasons, Verdict,
+)
 
 SYSTEM = """You are the Invitation Ranker in a reviewer-matching system. For each candidate, write ONE short,
 factual sentence (max 30 words) telling a journal editor why this person is a good reviewer for the
@@ -69,3 +75,30 @@ async def run(ctx: RunContext, manuscript: dict, candidates: dict[str, Candidate
         ranked.append(RankedInvitation(author_id=cid, name=candidates[cid].name, rank=i, score=score,
                                        expertise=reports[cid].expertise, availability=round(avail, 3), reason=reason))
     return ranked, provider
+
+
+async def expertise_panel(ctx: RunContext, manuscript: dict, topics: ManuscriptTopics,
+                          candidates: dict[str, Candidate], reports: dict[str, ConflictReport]) -> dict:
+    """Research expertise coverage for this manuscript: components x candidates matrix with publication evidence,
+    and a complementary panel (app/expertise). Eligibility comes from the conflict reports; a failed lookup only
+    leaves the section empty with the reason, it never affects the shortlist or a verdict."""
+    components = topic_extractor.components_for(manuscript, topics)
+    names = {cid: c.name for cid, c in candidates.items()}
+    scorable = [cid for cid in reports if not cid.startswith("unresolved:")][:200]
+    scores = None
+    if components and scorable:
+        try:
+            scores = await ctx.toolbox.call("score_components", {"components": [c.name for c in components],
+                                                                 "author_ids": scorable},
+                                            ComponentScoresResult, agent="invitation_ranker")
+        except (ToolError, ToolUnavailable) as e:
+            ctx.tracer.emit("warning", "invitation_ranker", message=f"Expertise coverage unavailable: {e.message}")
+            return {"error": f"Expertise scores could not be computed: {e.message}",
+                    "components": [c.model_dump() for c in components]}
+    cov = expertise_coverage.build(components, scores, reports, names, ctx.policy)
+    cov["panel"] = panel_optimizer.select(cov, ctx.policy)
+    ctx.tracer.emit("expertise_panel", "invitation_ranker", components=[c.name for c in components],
+                    panel=[m["author_id"] for m in cov["panel"]["members"]],
+                    covered=cov["panel"]["covered"], total=cov["panel"]["total"],
+                    uncovered=[u["component"] for u in cov["panel"]["uncovered"]])
+    return cov

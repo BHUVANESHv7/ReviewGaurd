@@ -51,6 +51,7 @@ export const api = {
   recordReply: (id, body) => request("POST", `/api/runs/${enc(id)}/responses`, body),
   reconcile: (id, editor) => request("POST", `/api/runs/${enc(id)}/reconcile${editor ? `?editor=${enc(editor)}` : ""}`, {}),
   coverage: () => request("GET", "/api/coverage"),
+  panel: (id, body) => request("POST", `/api/runs/${enc(id)}/panel`, body),
 };
 
 // Pydantic error loc -> dotted key, e.g. ["authors", 0, "name"] -> "authors.0.name"

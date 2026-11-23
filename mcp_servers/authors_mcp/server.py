@@ -23,7 +23,7 @@ from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 from app.config import get_settings  # noqa: E402
 from app.db import connect  # noqa: E402
 from app.schemas import (  # noqa: E402
-    AffiliationsResult, Affiliation, AuthorRecord, CoauthorLink, CoauthorsResult, ExpertHit,
+    AffiliationsResult, Affiliation, AuthorRecord, CoauthorLink, CoauthorsResult, ComponentScoresResult, ExpertHit,
     FindAuthorsResult, LinkedRecord, LinkedRecordsResult, MatchedWork, SearchExpertsResult,
 )
 from app.text import name_forms_compatible, name_key  # noqa: E402
@@ -85,6 +85,20 @@ def search_experts(query: str, top_k: int = 25, exclude_ids: list[str] | None = 
     return SearchExpertsResult(method=method, hits=[
         ExpertHit(author_id=h.author_id, name=h.name, score=h.score, rank=h.rank,
                   matched_works=[MatchedWork(**w) for w in h.matched_works]) for h in hits])
+
+
+@mcp.tool()
+def score_components(components: list[str], author_ids: list[str]) -> ComponentScoresResult:
+    """Score each author 0-100 on each manuscript component (method, application, ...) from their own recent
+    papers, with the papers each score rests on. 100 = as strong as the top 1% of authors for that component."""
+    inject("score_components")
+    comps = [c.strip() for c in components if c and c.strip()]
+    if not comps or len(comps) > 8 or any(len(c) > 60 for c in comps):
+        raise ToolError("INVALID: give 1-8 components of at most 60 characters")
+    if len(author_ids) > 200:
+        raise ToolError("INVALID: at most 200 authors")
+    from mcp_servers.authors_mcp.expertise import component_scores
+    return ComponentScoresResult.model_validate(component_scores(_get_index(), comps, list(author_ids)))
 
 
 @mcp.tool()

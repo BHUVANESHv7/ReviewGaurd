@@ -31,6 +31,12 @@ free_mail_domains: [gmail.com, yahoo.com, outlook.com, hotmail.com, 163.com, qq.
 # R8: reviewers with this many active reviews are shown but not ranked
 max_active_reviews: 3
 
+# Research expertise coverage: reviewers per complementary panel, and the 0-100 component scores that count
+# as High / Medium expertise (100 = as strong as the field's top 1% of authors; below Medium = Low).
+panel_size: 3
+expertise_high: 70
+expertise_medium: 40
+
 # Search and ranking
 candidate_pool: 25          # candidates pulled from expertise search
 widen_step: 15              # extra candidates per widening round

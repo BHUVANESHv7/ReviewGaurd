@@ -27,6 +27,9 @@ Publisher tools such as Elsevier Find Reviewers and Prophy already flag some con
    `config/policy.yaml` and can be overridden per run.
 6. **Suggested-reviewer integrity check.** This catches the fake-reviewer-email pattern behind many peer-review
    fraud retractions.
+7. **A panel that covers the whole paper.** Beyond ranking individuals, ReviewGuard shows which reviewer can judge
+   which part of the manuscript (method, application, data...) from their own papers, and proposes a
+   complementary, conflict-free panel, naming any part nobody can cover (see "Research expertise coverage").
 
 ## Quick start
 
@@ -193,6 +196,48 @@ Safety rules:
 ran (skips for missing data count against it; checks disabled by policy or not applicable do not); per run, how
 many vetted and invited reviewers were checked completely; per journal (`GET /api/coverage`, Audit page), how many
 declared co-authorships and institutions our data confirmed, and every blind spot.
+
+## Research expertise coverage
+
+A shortlist ranked by overall similarity tends to fill up with experts on the paper's dominant topic. A
+manuscript applying retrieval-augmented generation to drought monitoring needs someone who knows RAG **and**
+someone who knows drought monitoring. The Review page's **Research expertise coverage** section shows this
+explicitly and proposes a panel that covers every part.
+
+1. **Components.** The Topic Extractor also returns the manuscript's research components, typed as method,
+   application, data, evaluation or topic. With an LLM it writes them; offline they come from the author keywords
+   (first = method, others = application) plus technical 2-3 word phrases from the title and abstract, with
+   generic phrasing ("strong baselines", "remains challenging") filtered out (`app/agents/topic_extractor.py`).
+2. **Candidates per component.** The Candidate Finder also searches each component on its own
+   (`component_candidates`, default 3 per component), because a whole-paper search misses the experts of minor
+   components. These candidates go through the same Conflict Checker as everyone else.
+3. **Scores with evidence.** authors-mcp `score_components` scores every candidate 0-100 per component from
+   **their own papers of the last 10 years**. It takes the TF-IDF similarity of the component to each paper (the
+   expertise index's vectoriser), the mean of the two best papers, relative to the top 1% of authors in the
+   database: 100 means "as strong as the field's top 1%". Each score lists the papers it rests on. No LLM, no
+   trained model. Levels come from policy: High from `expertise_high` (70), Medium from `expertise_medium` (40); a
+   component counts as covered from Medium.
+4. **Panel** (`app/expertise/panel.py`): greedy weighted set cover. Each step adds the reviewer with the largest
+   gain, where reaching Medium or High on a component the panel lacks is worth far more than repeating what it
+   already knows. A near-duplicate of a chosen reviewer therefore gains almost nothing, and workload breaks ties.
+   The panel has `panel_size` reviewers (default 3). Each member gets a reason ("Panel's strongest on drought
+   monitoring (High, 100); 0 active reviews"), and the section lists uncovered components with the best eligible
+   and the best overall candidate for each.
+5. **Conflicts decide eligibility, never expertise.** The verdicts are read from the Conflict Checker, never
+   recomputed:
+   - CONFLICT reviewers, and people not in the database, are never chosen and can't be added.
+   - FLAG and UNVERIFIED reviewers are never chosen automatically. The editor may add them, and approval then
+     needs the usual written override.
+   - CLEAR reviewers at the review limit are chosen only when the editor adds them.
+6. **Editor controls.** Change the panel size, add or remove reviewers from the matrix (recomputed by
+   `POST /api/runs/{id}/panel` from the stored matrix), select a cell to see the publications behind a score, and
+   **Use this panel for approval** to put the panel into the approval selection.
+
+On the realistic data, MS-R040 ("Benchmarking RAG on drought monitoring") has three components: RAG, drought
+monitoring and open-domain question answering. With `component_candidates: 0` (whole-paper search only) the pool
+of 25 has no drought-monitoring expert: the panel covers 2 of 3, and drought monitoring stays uncovered. With the
+default, the pool grows to 33 and the panel covers all three: a RAG expert (RAG 100, drought 0, QA 98), a
+drought-monitoring expert (drought 100, RAG 0) and a question-answering expert (QA 100).
 
 ## Architecture
 
@@ -452,6 +497,7 @@ show that real-world author data is clean.
 ```
 app/            api.py, jobs.py, reconciliation.py, config.py, db.py, schemas.py, text.py, llm.py, mcp_client.py,
                 observability.py, linkage.py (record linkage)
+  expertise/    coverage.py (component x reviewer matrix), panel.py (complementary panel, set cover)
   agents/       topic_extractor, candidate_finder, conflict_checker, invitation_ranker
   conflict/     rules.py (R1-R8), reconcile.py, coverage.py, policy.py
   graph/        engine.py (runtime), workflow.py (nodes and edges)
@@ -464,6 +510,6 @@ config/         policy.yaml
 scripts/        run_demo.py, evaluate.py, ui_screenshots.py
 tests/          fixtures/ (planted test data + ground truth), test_rules, test_llm, test_mcp, test_workflow, test_api, test_ui_backend, test_reconcile,
                 test_responses, test_reconciliation_service, test_coverage, test_config, test_realistic,
-                test_injection, test_name_variants, test_linkage
+                test_injection, test_name_variants, test_linkage, test_expertise_coverage
 reports/        evaluation.md / .json, evaluation_realistic.md / .json (+ _notes.md, the hand-written reading)
 ```
