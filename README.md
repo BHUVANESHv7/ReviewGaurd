@@ -134,6 +134,13 @@ verdict shows its evidence instead.
 | `GET /api/coverage` | Journal-wide coverage from reconciled declarations: declared co-authorships/institutions, how many our data confirmed, and each blind spot (`not_found` or `check_skipped`). Runs also carry `coverage` (vetted/invited reviewers checked completely, missing checks by rule) and each candidate its own (`ran` of `applicable` checks; checks disabled by policy or not applicable are not counted against it) |
 | `PUT /api/policy[?editor=]` | Validates with the Policy model, writes `config/policy.yaml`, audits the change set |
 | `POST /api/runs/{rid}/panel` | Recompute the expertise panel: `{size, include, exclude}`; 422 when a CONFLICT reviewer is added |
+| `GET /api/runs/{rid}/followups` | Invitation statuses (`SENT` / `ACCEPTED` / `DECLINED` / `NO_RESPONSE`) and follow-up notices, as of the last check |
+| `POST /api/runs/{rid}/followups/check` | "Check now": derive each invitation's status with the app clock and create notices for declines and overdue invitations |
+| `POST /api/notices/{nid}/invite` | `{editor}`: the editor approves the suggested next reviewer; re-validated, sent once (repeat calls return `already_invited`) |
+| `POST /api/notices/{nid}/widen` | `{editor}`: start a new run with a larger candidate pool (202, with the new run id) |
+| `POST /api/notices/{nid}/dismiss` | `{editor}`: close a notice without acting |
+| `POST /api/dev/clock` | Demo mode only (`RG_DEMO_MODE=1`, else 404): `{advance_hours}` moves the app's clock forward |
+| `POST /api/dev/invitations/{iid}/response` | Demo mode only: `{response: accepted \| declined}` simulates a reviewer's answer |
 | `GET /api/runs/{rid}` | Also `llm_disclosure`: `{sent, text, fields, redacted, providers, calls, chars}`, from the audit log (no content) |
 
 Each `ConflictReport` also carries `competitor` (`true` / `false`, or `null` when the check is off or its lookup
@@ -201,6 +208,41 @@ Safety rules:
 ran (skips for missing data count against it; checks disabled by policy or not applicable do not); per run, how
 many vetted and invited reviewers were checked completely; per journal (`GET /api/coverage`, Audit page), how many
 declared co-authorships and institutions our data confirmed, and every blind spot.
+
+## Invitation follow-up (48-hour rule)
+
+Reviewers who don't reply leave the editor waiting; good practice is to decline within 48 hours. ReviewGuard
+therefore watches every sent invitation:
+
+- **Statuses.** Each invitation is `SENT`, `ACCEPTED`, `DECLINED` or `NO_RESPONSE`. `NO_RESPONSE` means still `SENT`
+  after `response_window_hours`. The status is derived on each check from editorial-mcp's record and the app's
+  clock. Answers are recorded with editorial-mcp `record_invitation_response(invitation_id, response)`, where
+  the first answer wins, or with `record_reviewer_response` when the reply carries a declaration.
+- **Notices.** A decline or an overdue invitation creates one notice, e.g. "Emeka Banerjee has not replied in 48
+  hours. Next ranked available reviewer: Çağla Ingersoll." with an **Invite** button. The next reviewer is ranked
+  like the shortlist and must meet three conditions:
+  - not already invited for this manuscript;
+  - CLEAR, or a FLAG the editor already overrode with a written reason;
+  - under the review limit on a fresh `get_reviewer_load`, since load changes after vetting.
+
+  Candidates passed over are listed with the reason, and two open notices never name the same person. If nobody
+  is left, the notice says so and offers **Widen search**: a new run with a larger candidate pool.
+- **The editor approves every send.** Nothing is invited automatically. **Invite** re-validates the suggestion and
+  sends through the same idempotent `send_invitation`, so approving twice sends one invitation. The run's
+  invitation list, approval record and audit log (`followup_notice`, `followup_invitation_sent`,
+  `followup_widened`) are updated.
+- **When.** A background task in the app checks every `check_interval_minutes`, and the invitations screen has
+  **Check now**.
+- **Clock and demo.** The clock is injectable (tests pass the time explicitly). With `RG_DEMO_MODE=1`, the
+  invitations screen shows "Demo: +49 h" and "Simulate decline / accept", backed by `/api/dev/clock` and
+  `/api/dev/invitations/{id}/response`. Without demo mode those endpoints return 404.
+
+```yaml
+invitations:
+  response_window_hours: 48
+  check_interval_minutes: 15
+  suggest_next_on_decline: true
+```
 
 ## Manuscript confidentiality for LLM calls
 
@@ -342,14 +384,17 @@ drought-monitoring expert (drought 100, RAG 0) and a question-answering expert (
                                                                           │
                                                          send_invitations (idempotent) → END
         │ MCP over stdio (app/mcp_client.py: discovery, timeouts, retries, rate limit)
- authors-mcp                                          editorial-mcp
+ authors-mcp (9 tools)                                editorial-mcp (6 tools)
    search_experts  (TF-IDF + BM25, RRF)                 get_reviewer_load
-   find_authors · get_author                             send_invitation  (UNIQUE idempotency key)
+   find_authors · find_name_variants · get_author        send_invitation  (UNIQUE idempotency key)
    get_coauthors · get_affiliations                      list_invitations
-                                                        record_reviewer_response · list_reviewer_responses
+   get_linked_records (record linkage)                   record_reviewer_response (with declaration)
+   score_components (expertise coverage)                 record_invitation_response (accepted / declined)
+   get_recent_similar_papers (possible competitor)       list_reviewer_responses
         │
  SQLite: authors, works, authorships, institutions, affiliations, manuscripts, invitations, reviewer_responses,
-         runs, checkpoints, conflict_reports, events (trace), llm_calls, tool_calls, audit_log
+         record_links, runs, checkpoints, conflict_reports, events (trace), llm_calls, tool_calls, audit_log,
+         followup_notices, followup_snapshots
 ```
 
 ### Agents
@@ -580,7 +625,8 @@ show that real-world author data is clean.
 
 ```
 app/            api.py, jobs.py, reconciliation.py, config.py, db.py, schemas.py, text.py, llm.py, mcp_client.py,
-                observability.py, linkage.py (record linkage)
+                observability.py, linkage.py (record linkage), privacy.py (LLM data sharing),
+                followups.py + clock.py (invitation follow-up)
   expertise/    coverage.py (component x reviewer matrix), panel.py (complementary panel, set cover)
   agents/       topic_extractor, candidate_finder, conflict_checker, invitation_ranker
   conflict/     rules.py (R1-R8), reconcile.py, coverage.py, policy.py
@@ -594,6 +640,7 @@ config/         policy.yaml
 scripts/        run_demo.py, evaluate.py, ui_screenshots.py
 tests/          fixtures/ (planted test data + ground truth), test_rules, test_llm, test_mcp, test_workflow, test_api, test_ui_backend, test_reconcile,
                 test_responses, test_reconciliation_service, test_coverage, test_config, test_realistic,
-                test_injection, test_name_variants, test_linkage, test_expertise_coverage
+                test_injection, test_name_variants, test_linkage, test_expertise_coverage, test_competitor,
+                test_privacy, test_followups
 reports/        evaluation.md / .json, evaluation_realistic.md / .json (+ _notes.md, the hand-written reading)
 ```

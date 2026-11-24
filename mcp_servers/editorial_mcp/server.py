@@ -31,7 +31,8 @@ from app.db import connect  # noqa: E402
 from pydantic import ValidationError  # noqa: E402
 
 from app.schemas import (  # noqa: E402
-    AwaitingReply, Declaration, InvitationResult, ReviewerLoad, ReviewerResponse, ReviewerResponses,
+    AwaitingReply, Declaration, InvitationResponseResult, InvitationResult, ReviewerLoad, ReviewerResponse,
+    ReviewerResponses,
 )
 from mcp_servers.faults import inject  # noqa: E402
 
@@ -106,8 +107,8 @@ def list_invitations(manuscript_id: str) -> dict:
     inject("list_invitations")
     conn = _db()
     try:
-        rows = conn.execute("SELECT id, reviewer_id, status, created_at FROM invitations WHERE manuscript_id = ?",
-                            (manuscript_id,)).fetchall()
+        rows = conn.execute("SELECT id, reviewer_id, status, created_at, run_id FROM invitations "
+                            "WHERE manuscript_id = ? ORDER BY created_at", (manuscript_id,)).fetchall()
         return {"manuscript_id": manuscript_id, "invitations": [dict(r) for r in rows]}
     finally:
         conn.close()
@@ -169,6 +170,36 @@ def record_reviewer_response(invitation_id: str, accepted: bool, declaration: di
             raise
         conn.commit()
         return res
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def record_invitation_response(invitation_id: str, response: str) -> InvitationResponseResult:
+    """Record whether a reviewer accepted or declined an invitation ("accepted" or "declined"), without a
+    competing-interest declaration (use record_reviewer_response when the reply includes one). The first answer
+    wins: recording again returns the status on file (changed=false). A decline is also stored as the reply."""
+    inject("record_invitation_response")
+    if response not in ("accepted", "declined"):
+        raise ToolError("INVALID: response must be accepted or declined")
+    conn = _db()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        inv = conn.execute("SELECT * FROM invitations WHERE id = ?", (invitation_id,)).fetchone()
+        if inv is None:
+            conn.rollback()
+            raise ToolError(f"NOT_FOUND: invitation {invitation_id}")
+        changed = False
+        if inv["status"] == "sent":
+            changed = True
+            if response == "declined":
+                _store_response(conn, inv, False, None, "recorded")  # also sets status = declined
+            else:
+                conn.execute("UPDATE invitations SET status = 'accepted' WHERE id = ?", (invitation_id,))
+        conn.commit()
+        status = conn.execute("SELECT status FROM invitations WHERE id = ?", (invitation_id,)).fetchone()["status"]
+        return InvitationResponseResult(invitation_id=invitation_id, reviewer_id=inv["reviewer_id"],
+                                        manuscript_id=inv["manuscript_id"], status=status, changed=changed)
     finally:
         conn.close()
 

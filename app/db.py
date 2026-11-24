@@ -103,6 +103,24 @@ CREATE TABLE IF NOT EXISTS scripted_replies (
     PRIMARY KEY (manuscript_id, reviewer_id)
 );
 
+-- Follow-up on invitations (app/followups.py): one notice per declined / unanswered invitation
+CREATE TABLE IF NOT EXISTS followup_notices (
+    id TEXT PRIMARY KEY, run_id TEXT NOT NULL, manuscript_id TEXT NOT NULL,
+    invitation_id TEXT NOT NULL UNIQUE, reviewer_id TEXT NOT NULL,
+    kind TEXT NOT NULL,                 -- 'declined' or 'no_response'
+    message TEXT NOT NULL,
+    suggestion TEXT,                    -- JSON {author_id, name, verdict, active_reviews, score} or NULL
+    skipped TEXT NOT NULL DEFAULT '[]', -- JSON: candidates passed over, with the reason
+    status TEXT NOT NULL,               -- 'open', 'invited', 'widened', 'dismissed'
+    created_at REAL NOT NULL, resolved_at REAL, resolved_by TEXT,
+    new_invitation_id TEXT, new_run_id TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_notices_run ON followup_notices(run_id);
+-- Last follow-up check per run: invitation statuses as seen then
+CREATE TABLE IF NOT EXISTS followup_snapshots (run_id TEXT PRIMARY KEY, checked_at REAL NOT NULL, statuses TEXT NOT NULL);
+-- Demo mode only: how far the app's clock has been moved forward (app/clock.py)
+CREATE TABLE IF NOT EXISTS demo_clock (id INTEGER PRIMARY KEY CHECK (id = 1), offset_seconds REAL NOT NULL);
+
 CREATE TABLE IF NOT EXISTS runs (
     id TEXT PRIMARY KEY, manuscript_id TEXT NOT NULL, status TEXT NOT NULL,
     policy TEXT NOT NULL, next_node TEXT, state TEXT, error TEXT,

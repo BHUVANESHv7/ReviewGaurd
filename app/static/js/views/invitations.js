@@ -9,6 +9,12 @@ import {
 import { reconciliationHtml } from "./dossier.js";
 
 const FINISHED = ["completed", "completed_with_errors"];
+const FU_STATUS = {
+  SENT: { label: "Sent", cls: "v-OVERLOADED", icon: "send" },
+  ACCEPTED: { label: "Accepted", cls: "v-CLEAR", icon: "check" },
+  DECLINED: { label: "Declined", cls: "v-CONFLICT", icon: "x" },
+  NO_RESPONSE: { label: "No response", cls: "v-FLAG", icon: "hourglass" },
+};
 const SUMMARY_ORDER = ["needs_attention", "data_gap", "not_reconciled", "consistent", "awaiting", "declined"];
 let itemSeq = 0;
 
@@ -52,6 +58,9 @@ export async function render(ctx) {
   let view = null;
   let replies = null;
   let ms = null;
+  let follow = null; // last follow-up check: { checked_at, invitations, notices, now }
+  let demo = false;
+  let fuBusy = "";
   ctx.onCleanup(() => clearTimeout(poll));
   mount(main, loading("Loading invitations"));
 
@@ -60,6 +69,8 @@ export async function render(ctx) {
       view = await api.run(rid);
       if (!ms) ms = await api.manuscript(view.manuscript_id).catch(() => null);
       replies = FINISHED.includes(view.status) && view.invitations.length ? await api.replies(rid).catch(() => null) : null;
+      follow = FINISHED.includes(view.status) && view.invitations.length ? await api.followups(rid).catch(() => null) : null;
+      if (first) demo = Boolean((await api.health().catch(() => ({}))).demo_mode);
     } catch (e) {
       if (first) mount(main, html`<h1 class="t-lg">Invitations</h1>${e.status === 404 ? emptyState("Run not found", `There is no run ${rid}.`) : errorState(e)}`);
       return;
@@ -79,6 +90,61 @@ export async function render(ctx) {
         with the competing interests they declared.</p>
       <div class="chips">${SUMMARY_ORDER.filter((k) => s[k]).map((k) => chip(REPLY, k, html` <strong>${s[k]}</strong>`))}</div>
     </section>`;
+  }
+
+  function followupCard(v) {
+    if (!follow) return "";
+    const window = v.policy?.invitations?.response_window_hours ?? 48;
+    const name = (id) => v.reports[id]?.candidate_name || id;
+    const open = follow.notices.filter((n) => n.status === "open");
+    const done = follow.notices.filter((n) => n.status !== "open");
+    const statusRow = (i) => {
+      const s = FU_STATUS[i.status];
+      return html`<li class="row-between"><span class="row">${avatar(i.name, "sm")}<strong>${i.name}</strong>
+        <span class="chip ${s.cls}">${icon(s.icon)}${s.label}</span>
+        <span class="mono body-sm muted">${i.hours_since_sent} h since sent</span></span>
+        ${demo && i.status === "SENT" ? html`<span class="row"><button class="btn btn-sm" type="button" data-fu-sim="${i.invitation_id}" data-fu-resp="declined">Simulate decline</button>
+          <button class="btn btn-sm" type="button" data-fu-sim="${i.invitation_id}" data-fu-resp="accepted">Simulate accept</button></span>` : ""}</li>`;
+    };
+    const noticeOpen = (n) => html`<div class="banner warn" data-notice="${n.id}">${icon("triangle")}<div class="grow stack-xs">
+      <span class="banner-title">${n.kind === "declined" ? "Declined" : "No response"}</span>
+      <p>${n.message}</p>
+      ${n.skipped.length ? html`<p class="body-sm">Passed over: ${n.skipped.map((s) => `${s.name} (${s.reason})`).join("; ")}.</p>` : ""}
+      ${n.suggestion?.overridden ? html`<p class="body-sm">${n.suggestion.name} is a FLAG you already overrode with a written reason.</p>` : ""}
+      <div class="row">${n.suggestion ? html`<button class="btn btn-primary" type="button" data-fu-invite="${n.id}" ${fuBusy ? "disabled" : ""}>${icon("send")}Invite ${n.suggestion.name}</button>` : ""}
+        ${!n.suggestion && n.message.includes("widen") ? html`<button class="btn btn-primary" type="button" data-fu-widen="${n.id}" ${fuBusy ? "disabled" : ""}>${icon("widen")}Widen search</button>` : ""}
+        <button class="btn" type="button" data-fu-dismiss="${n.id}" ${fuBusy ? "disabled" : ""}>Dismiss</button></div>
+      <p class="help">Nothing is sent until you click. The suggestion is re-checked (not invited yet, verdict, current load) when you do.</p>
+    </div></div>`;
+    const noticeDone = (n) => html`<li class="body-sm">${icon(n.status === "invited" ? "check" : n.status === "widened" ? "widen" : "x")}
+      ${n.message.split(".")[0]}. ${n.status === "invited" ? html`Invited the next reviewer (<span class="mono">${n.new_invitation_id}</span>).`
+        : n.status === "widened" ? html`Search widened: <a href="#/runs/${enc(n.new_run_id)}">new run ${n.new_run_id}</a>.` : "Dismissed."}</li>`;
+    return html`<section class="card stack-sm" aria-labelledby="h-fu">
+      <div class="card-head" style="margin:0"><h2 id="h-fu" class="section-title">${icon("clock")}Follow-up</h2>
+        <div class="row">${demo ? html`<button class="btn" type="button" data-fu-clock ${fuBusy ? "disabled" : ""} title="Demo mode only">${icon("hourglass")}Demo: +${window + 1} h</button>` : ""}
+          <button class="btn btn-primary" type="button" data-fu-check ${fuBusy ? "disabled" : ""}>${icon(fuBusy === "check" ? "loader" : "refresh")}Check now</button></div></div>
+      <p class="body-sm muted">An invitation still unanswered after ${window} hours is marked “No response”. On a decline or no response you
+        get the next ranked available reviewer to invite. ${follow.checked_at ? `Last checked ${fmtTime(follow.checked_at)}.` : "Not checked yet."}
+        The app also checks every ${v.policy?.invitations?.check_interval_minutes ?? 15} minutes.</p>
+      ${follow.invitations.length ? html`<ul class="stack-xs plain">${follow.invitations.map(statusRow)}</ul>` : ""}
+      ${open.map(noticeOpen)}
+      ${done.length ? html`<ul class="plain">${done.map(noticeDone)}</ul>` : ""}
+    </section>`;
+  }
+
+  async function followAction(kind, fn) {
+    fuBusy = kind;
+    draw(view);
+    try {
+      const res = await fn();
+      return res;
+    } catch (err) {
+      toast(err.message || String(err));
+      return null;
+    } finally {
+      fuBusy = "";
+      await load(false);
+    }
   }
 
   function replyBlock(r, idx, name) {
@@ -131,6 +197,7 @@ export async function render(ctx) {
           <div class="tile v-tile c-OVERLOADED"><span class="label">${icon("mail")}Already sent</span><span class="num">${dup.length}</span></div>
           <div class="tile ${v.send_errors.length ? "err" : ""}"><span class="label">Errors</span><span class="num">${v.send_errors.length}</span></div>
         </div>
+        ${followupCard(v)}
         ${repliesCard()}
         <section class="card stack-sm" aria-labelledby="h-inv">
           <h2 id="h-inv" class="section-title">${icon("mail")}Reviewers</h2>
@@ -228,6 +295,29 @@ export async function render(ctx) {
 
   async function onClick(e) {
     const t = e.target;
+    const editor = store.get("rg.editor", "") || "editor";
+    const fu = t.closest("[data-fu-check],[data-fu-invite],[data-fu-widen],[data-fu-dismiss],[data-fu-clock],[data-fu-sim]");
+    if (fu) {
+      if ("fuCheck" in fu.dataset) {
+        const r = await followAction("check", () => api.followupCheck(rid));
+        if (r) announce(`${plural(r.notices.filter((n) => n.status === "open").length, "open notice")}`);
+      } else if (fu.dataset.fuInvite) {
+        const r = await followAction("invite", () => api.noticeInvite(fu.dataset.fuInvite, editor));
+        if (r) toast(r.status === "already_invited" ? "Already invited: nothing sent twice" : `Invitation sent to ${r.name}`);
+      } else if (fu.dataset.fuWiden) {
+        const r = await followAction("widen", () => api.noticeWiden(fu.dataset.fuWiden, editor));
+        if (r) location.hash = `#/runs/${enc(r.run_id)}`;
+      } else if (fu.dataset.fuDismiss) {
+        await followAction("dismiss", () => api.noticeDismiss(fu.dataset.fuDismiss, editor));
+      } else if ("fuClock" in fu.dataset) {
+        const hours = (view.policy?.invitations?.response_window_hours ?? 48) + 1;
+        await followAction("clock", () => api.devClock(hours));
+        toast(`Demo clock moved ${hours} hours forward. Use Check now.`);
+      } else if (fu.dataset.fuSim) {
+        await followAction("sim", () => api.devResponse(fu.dataset.fuSim, fu.dataset.fuResp));
+      }
+      return;
+    }
     const open = t.closest("[data-reply-open]");
     if (open) {
       const form = main.querySelector(`[data-reply-form="${CSS.escape(open.dataset.replyOpen)}"]`);

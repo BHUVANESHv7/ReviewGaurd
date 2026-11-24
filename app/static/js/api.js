@@ -52,6 +52,14 @@ export const api = {
   reconcile: (id, editor) => request("POST", `/api/runs/${enc(id)}/reconcile${editor ? `?editor=${enc(editor)}` : ""}`, {}),
   coverage: () => request("GET", "/api/coverage"),
   panel: (id, body) => request("POST", `/api/runs/${enc(id)}/panel`, body),
+  health: () => request("GET", "/api/health"),
+  followups: (id) => request("GET", `/api/runs/${enc(id)}/followups`),
+  followupCheck: (id) => request("POST", `/api/runs/${enc(id)}/followups/check`, {}),
+  noticeInvite: (nid, editor) => request("POST", `/api/notices/${enc(nid)}/invite`, { editor }),
+  noticeWiden: (nid, editor) => request("POST", `/api/notices/${enc(nid)}/widen`, { editor }),
+  noticeDismiss: (nid, editor) => request("POST", `/api/notices/${enc(nid)}/dismiss`, { editor }),
+  devClock: (hours) => request("POST", "/api/dev/clock", { advance_hours: hours }),
+  devResponse: (iid, response) => request("POST", `/api/dev/invitations/${enc(iid)}/response`, { response }),
 };
 
 // Pydantic error loc -> dotted key, e.g. ["authors", 0, "name"] -> "authors.0.name"

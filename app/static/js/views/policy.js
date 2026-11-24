@@ -33,6 +33,11 @@ const SECTIONS = [
     ["llm_privacy.redact_identities", "Redact identities", "bool",
       "Remove manuscript author names, emails and affiliations, and candidate reviewer names, from anything sent."],
   ]],
+  ["Invitation follow-up", [
+    ["invitations.response_window_hours", "Reply window (hours)", "number", "An invitation still unanswered after this many hours is marked No response.", { min: 1, max: 720 }],
+    ["invitations.check_interval_minutes", "Check every (minutes)", "number", "How often the app looks for declines and unanswered invitations (the editor can also press Check now).", { min: 1, max: 1440 }],
+    ["invitations.suggest_next_on_decline", "Suggest the next reviewer", "bool", "On a decline or no response, name the next ranked available reviewer. Nothing is sent until the editor clicks Invite."],
+  ]],
   ["Possible competitor", [
     ["competitor_check.enabled", "Check for possible competitors", "bool",
       "Badge reviewers whose recent papers closely overlap the manuscript: they may be working on the same question. A badge for the editor, not an accusation."],

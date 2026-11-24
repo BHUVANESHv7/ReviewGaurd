@@ -29,8 +29,15 @@ from app.db import Store
 from app import reconciliation
 from app.jobs import JobManager, RunError, run_view
 from app.observability import run_report, setup_logging
+from app import followups
+from app.clock import Clock, DemoModeOff
 from app.expertise import panel as panel_optimizer
-from app.schemas import ApproveRequest, CreateManuscript, PanelRequest, Policy, RecordResponse, StartRun
+from app.mcp_client import ToolError, Toolbox
+from app.observability import Tracer
+from app.schemas import (
+    ApproveRequest, CreateManuscript, DevClock, DevResponse, InvitationResponseResult, NoticeAction, PanelRequest,
+    Policy, RecordResponse, StartRun,
+)
 
 TERMINAL = {"completed", "completed_with_errors", "failed", "awaiting_approval"}
 
@@ -42,10 +49,29 @@ async def lifespan(app: Starlette):
     app.state.store = Store(settings.db_path)
     app.state.jobs = JobManager(app.state.store, settings)
     app.state.jobs.recover_interrupted()
+    app.state.clock = Clock(app.state.store, settings.demo_mode)
+    loop = asyncio.create_task(_followup_loop(app))
     yield
+    loop.cancel()
     for t in app.state.jobs.tasks.values():
         t.cancel()
     app.state.store.close()
+
+
+async def _followup_loop(app: Starlette) -> None:
+    """Periodic invitation follow-up (policy invitations.check_interval_minutes). Creates notices only; it never
+    sends an invitation. A failed check is logged and retried at the next interval."""
+    settings = get_settings()
+    while True:
+        try:
+            minutes = load_policy(settings.policy_path).invitations.check_interval_minutes
+        except Exception:  # noqa: BLE001 - a broken policy file must not stop the loop
+            minutes = 15
+        await asyncio.sleep(minutes * 60)
+        try:
+            await followups.check(app.state.store, settings, app.state.clock.now())
+        except Exception as e:  # noqa: BLE001
+            Tracer(app.state.store, "followups").emit("warning", "followups", message=f"follow-up check failed: {e}")
 
 
 def _err(status: int, message: str, details=None) -> JSONResponse:
@@ -86,7 +112,8 @@ async def index(request: Request):
 
 @handle
 async def health(request: Request):
-    return JSONResponse({"ok": True, "time": time.time()})
+    return JSONResponse({"ok": True, "time": time.time(), "demo_mode": get_settings().demo_mode,
+                         "clock": request.app.state.clock.now() if hasattr(request.app.state, "clock") else None})
 
 
 def _verdict_counts(state_json: str | None) -> dict[str, int]:
@@ -282,6 +309,103 @@ async def expertise_panel(request: Request):
     return JSONResponse(result)
 
 
+def _followup_error(e: followups.FollowupError) -> RunError:
+    return RunError(str(e), e.status)
+
+
+@handle
+async def followup_view(request: Request):
+    """Invitation statuses and follow-up notices of a run, as of the last check (no new lookups)."""
+    rid = request.path_params["rid"]
+    run_view(request.app.state.store, rid)  # 404 if missing
+    out = followups.snapshot(request.app.state.store, rid)
+    return JSONResponse({**out, "now": request.app.state.clock.now()})
+
+
+@handle
+async def followup_check(request: Request):
+    """"Check now": derive each invitation's status and create notices for declines and overdue invitations."""
+    rid = request.path_params["rid"]
+    store = request.app.state.store
+    run_view(store, rid)
+    now = request.app.state.clock.now()
+    try:
+        res = await followups.check(store, get_settings(), now, [rid])
+    except ToolError as e:
+        raise RunError(f"Follow-up check failed: {e.message}", 502)
+    out = res[0] if res else followups.snapshot(store, rid)
+    return JSONResponse({**out, "now": now})
+
+
+@handle
+async def notice_invite(request: Request):
+    """The editor approves "Invite next": re-validated, sent once (idempotent)."""
+    body = await _body(request, NoticeAction)
+    try:
+        res = await followups.invite_next(request.app.state.store, get_settings(), request.path_params["nid"],
+                                          body.editor, request.app.state.clock.now())
+    except followups.FollowupError as e:
+        raise _followup_error(e)
+    return JSONResponse(res)
+
+
+@handle
+async def notice_widen(request: Request):
+    body = await _body(request, NoticeAction)
+    try:
+        res = followups.widen(request.app.state.store, request.app.state.jobs, request.path_params["nid"],
+                              body.editor, request.app.state.clock.now())
+    except followups.FollowupError as e:
+        raise _followup_error(e)
+    return JSONResponse(res, status_code=202 if res["status"] == "widened" else 200)
+
+
+@handle
+async def notice_dismiss(request: Request):
+    body = await _body(request, NoticeAction)
+    try:
+        res = followups.dismiss(request.app.state.store, request.path_params["nid"], body.editor,
+                                request.app.state.clock.now())
+    except followups.FollowupError as e:
+        raise _followup_error(e)
+    return JSONResponse(res)
+
+
+def _demo_only():
+    if not get_settings().demo_mode:
+        raise RunError("not found", 404)  # dev endpoints do not exist outside demo mode
+
+
+@handle
+async def dev_clock(request: Request):
+    """Demo mode only: move the app's clock forward (e.g. 49 hours, to show an overdue invitation)."""
+    _demo_only()
+    body = await _body(request, DevClock)
+    try:
+        now = request.app.state.clock.advance(body.advance_hours)
+    except DemoModeOff as e:
+        raise RunError(str(e), 404)
+    request.app.state.store.audit("demo", "demo_clock_advanced", {"hours": body.advance_hours})
+    return JSONResponse({"now": now, "offset_hours": round(request.app.state.clock.offset() / 3600, 2)})
+
+
+@handle
+async def dev_response(request: Request):
+    """Demo mode only: simulate a reviewer accepting or declining (editorial-mcp record_invitation_response)."""
+    _demo_only()
+    body = await _body(request, DevResponse)
+    store = request.app.state.store
+    async with Toolbox(Tracer(store, "demo"), get_settings()) as tb:
+        try:
+            res = await tb.call("record_invitation_response", {"invitation_id": request.path_params["iid"],
+                                                               "response": body.response},
+                                InvitationResponseResult, agent="demo")
+        except ToolError as e:
+            raise RunError(e.message, 404 if e.message.startswith("NOT_FOUND") else 422)
+    store.audit("demo", "demo_invitation_response", res.model_dump())
+    return JSONResponse(res.model_dump())
+
+
 @handle
 async def resume_run(request: Request):
     rid = request.path_params["rid"]
@@ -373,6 +497,13 @@ routes = [
     Route("/api/runs/{rid}/approve", approve_run, methods=["POST"]),
     Route("/api/runs/{rid}/resume", resume_run, methods=["POST"]),
     Route("/api/runs/{rid}/panel", expertise_panel, methods=["POST"]),
+    Route("/api/runs/{rid}/followups", followup_view, methods=["GET"]),
+    Route("/api/runs/{rid}/followups/check", followup_check, methods=["POST"]),
+    Route("/api/notices/{nid}/invite", notice_invite, methods=["POST"]),
+    Route("/api/notices/{nid}/widen", notice_widen, methods=["POST"]),
+    Route("/api/notices/{nid}/dismiss", notice_dismiss, methods=["POST"]),
+    Route("/api/dev/clock", dev_clock, methods=["POST"]),
+    Route("/api/dev/invitations/{iid}/response", dev_response, methods=["POST"]),
     Route("/api/runs/{rid}/responses", list_replies, methods=["GET"]),
     Route("/api/runs/{rid}/responses", record_reply, methods=["POST"]),
     Route("/api/runs/{rid}/reconcile", reconcile_replies, methods=["POST"]),

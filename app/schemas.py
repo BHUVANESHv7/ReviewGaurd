@@ -25,6 +25,14 @@ class LlmPrivacy(BaseModel):
     redact_identities: bool = True  # strip author names, emails, affiliations (and candidate names) from what is sent
 
 
+class InvitationsPolicy(BaseModel):
+    """Follow-up on invitations (app/followups.py): when a reviewer declines or does not reply in time."""
+    model_config = ConfigDict(extra="forbid")
+    response_window_hours: int = Field(48, ge=1, le=720)
+    check_interval_minutes: int = Field(15, ge=1, le=1440)
+    suggest_next_on_decline: bool = True
+
+
 class Policy(BaseModel):
     """Per-journal conflict policy (config/policy.yaml). Every rule is tunable."""
     model_config = ConfigDict(extra="forbid")
@@ -55,6 +63,7 @@ class Policy(BaseModel):
     component_candidates: int = Field(3, ge=0, le=10)  # extra candidates searched per component (0 = off)
     competitor_check: CompetitorCheck = Field(default_factory=CompetitorCheck)
     llm_privacy: LlmPrivacy = Field(default_factory=LlmPrivacy)
+    invitations: InvitationsPolicy = Field(default_factory=InvitationsPolicy)
     expertise_high: int = Field(70, ge=1, le=100)
     expertise_medium: int = Field(40, ge=1, le=100)
 
@@ -374,6 +383,30 @@ class StartRun(BaseModel):
     model_config = ConfigDict(extra="forbid")
     manuscript_id: str
     policy_overrides: dict = Field(default_factory=dict)
+
+
+class InvitationResponseResult(BaseModel):
+    """editorial-mcp record_invitation_response: the invitation's status after recording (first answer wins)."""
+    invitation_id: str
+    reviewer_id: str
+    manuscript_id: str
+    status: Literal["sent", "accepted", "declined"]
+    changed: bool
+
+
+class NoticeAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    editor: str = Field("editor", min_length=1, max_length=80)
+
+
+class DevClock(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    advance_hours: float = Field(..., ge=0, le=24 * 60)
+
+
+class DevResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    response: Literal["accepted", "declined"]
 
 
 class PanelRequest(BaseModel):

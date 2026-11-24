@@ -49,6 +49,14 @@ llm_privacy:
   data_sharing: abstract_only   # none | abstract_only | full_text
   redact_identities: true       # strip author names, emails, affiliations
 
+# Follow-up on invitations: an invitation still unanswered after response_window_hours is NO_RESPONSE; on a
+# decline or no response the editor gets a notice naming the next ranked available reviewer (never sent
+# without the editor's approval). The app checks every check_interval_minutes, or on "Check now".
+invitations:
+  response_window_hours: 48
+  check_interval_minutes: 15
+  suggest_next_on_decline: true
+
 # Research expertise coverage: reviewers per complementary panel, and the 0-100 component scores that count
 # as High / Medium expertise (100 = as strong as the field's top 1% of authors; below Medium = Low).
 panel_size: 3
