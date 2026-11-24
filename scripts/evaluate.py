@@ -28,6 +28,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+# The evaluation is offline and deterministic: never read the developer's .env (LLM keys would change the topics,
+# hence the candidates, and send data out). Set before anything imports app.config.
+os.environ["RG_ENV_FILE"] = str(ROOT / "tests" / "no-such.env")
+for _key in ("GEMINI_API_KEY", "OPENAI_API_KEY"):
+    os.environ.pop(_key, None)
 
 from tests.fixtures.planted_data import build  # noqa: E402
 
