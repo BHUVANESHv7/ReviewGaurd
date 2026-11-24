@@ -24,7 +24,8 @@ from app.config import get_settings  # noqa: E402
 from app.db import connect  # noqa: E402
 from app.schemas import (  # noqa: E402
     AffiliationsResult, Affiliation, AuthorRecord, CoauthorLink, CoauthorsResult, ComponentScoresResult, ExpertHit,
-    FindAuthorsResult, LinkedRecord, LinkedRecordsResult, MatchedWork, SearchExpertsResult,
+    FindAuthorsResult, LinkedRecord, LinkedRecordsResult, MatchedWork, RecentSimilarPapersResult,
+    SearchExpertsResult,
 )
 from app.text import name_forms_compatible, name_key  # noqa: E402
 from mcp_servers.faults import inject  # noqa: E402
@@ -99,6 +100,35 @@ def score_components(components: list[str], author_ids: list[str]) -> ComponentS
         raise ToolError("INVALID: at most 200 authors")
     from mcp_servers.authors_mcp.expertise import component_scores
     return ComponentScoresResult.model_validate(component_scores(_get_index(), comps, list(author_ids)))
+
+
+@mcp.tool()
+def get_recent_similar_papers(author_ids: list[str], query: str, since_year: int,
+                              min_similarity: float = 0.6) -> RecentSimilarPapersResult:
+    """For each author, their papers published from since_year on that are very similar to the query (the
+    manuscript text): TF-IDF cosine >= min_similarity, the same score the expertise search uses. With DOI."""
+    inject("get_recent_similar_papers")
+    if not 0 <= min_similarity <= 1:
+        raise ToolError("INVALID: min_similarity must be between 0 and 1")
+    if len(author_ids) > 300:
+        raise ToolError("INVALID: at most 300 authors")
+    if not query or not query.strip():
+        raise ToolError("INVALID: give the manuscript text as query")
+    from mcp_servers.authors_mcp.expertise import recent_similar_papers
+    found = recent_similar_papers(_get_index(), query[:8000], list(author_ids), since_year, min_similarity)
+    wids = sorted({p["work_id"] for ps in found.values() for p in ps})
+    dois: dict[str, str] = {}
+    if wids:
+        conn = _db()
+        try:
+            for i in range(0, len(wids), 500):
+                chunk = wids[i:i + 500]
+                dois.update(conn.execute(f"SELECT id, doi FROM works WHERE id IN ({','.join('?' * len(chunk))})",
+                                         chunk).fetchall())
+        finally:
+            conn.close()
+    return RecentSimilarPapersResult(since_year=since_year, min_similarity=min_similarity, authors=[
+        {"author_id": a, "papers": [{**p, "doi": dois.get(p["work_id"])} for p in ps]} for a, ps in found.items()])
 
 
 @mcp.tool()

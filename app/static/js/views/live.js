@@ -2,7 +2,7 @@
 import { api } from "../api.js";
 import { summarize } from "./telemetry.js";
 import {
-  INJECTION_TEXT, RULES, STEP_LABELS, STEPS, announce, emptyState, enc, errorState, fmtMs, html, icon,
+  INJECTION_TEXT, RULES, STEP_LABELS, STEPS, announce, competitorBadge, emptyState, enc, errorState, fmtMs, html, icon,
   isInjectionWarning, loading, mount, overloadBadge, plural, ruleChip, statusPill, verdictBadge,
 } from "../util.js";
 
@@ -207,7 +207,7 @@ export async function render(ctx) {
           <span class="inst">${v.institution || (cid.startsWith("unresolved:") ? "Not found in the author database" : "No current affiliation on record")}</span>
           <div class="chips">${rules.length ? rules.map((r) => ruleChip(r, ruleVerdict(r))) : html`<span class="chip v-CLEAR">${icon("check")}R1-R7 passed</span>`}</div>
         </div>
-        <div class="right">${verdictBadge(v.verdict)}${v.overloaded ? overloadBadge() : ""}
+        <div class="right">${verdictBadge(v.verdict)}${v.overloaded ? overloadBadge() : ""}${v.competitor ? competitorBadge() : ""}
           ${v.active_reviews != null ? html`<span class="label-sm">${plural(v.active_reviews, "active review")}</span>` : ""}</div>
       </a></li>`;
     });

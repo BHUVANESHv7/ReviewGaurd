@@ -125,7 +125,8 @@ def test_job_manager_rejects_override_without_justification(env):
             jm.approve(rid, ApproveRequest(reviewer_ids=[flag], override_ids=[flag], justifications=just))
         assert e.value.status == 422 and "justification" in str(e.value)
     assert run_view(store, rid)["status"] == "awaiting_approval" and run_view(store, rid)["approval"] is None
-    assert store.one("SELECT COUNT(*) n FROM audit_log")["n"] == 0
+    # nothing about the rejected approval is audited (vetting may audit competitor badges; those are not approvals)
+    assert store.one("SELECT COUNT(*) n FROM audit_log WHERE action != 'competitor_badge'")["n"] == 0
 
 
 def test_audit_api_lists_overrides_with_justifications(http):

@@ -17,7 +17,7 @@ from app.conflict.rules import (
 from app.mcp_client import ToolError, ToolUnavailable
 from app.schemas import (
     AffiliationsResult, AuthorRecord, Candidate, CoauthorsResult, ConflictReport, FindAuthorsResult, LinkedRecord,
-    LinkedRecordsResult, ReviewerLoad, Verdict, stricter,
+    LinkedRecordsResult, RecentSimilarPapersResult, ReviewerLoad, SimilarPaper, Verdict, stricter,
 )
 
 
@@ -192,10 +192,39 @@ async def _gather_linked(ctx: RunContext, links: list[LinkedRecord], since: int)
     return list(await asyncio.gather(*(one(l) for l in links)))
 
 
-async def recheck(ctx: RunContext, ms: ManuscriptContext, c: Candidate) -> ConflictReport:
+async def competitor_lookup(ctx: RunContext, author_ids: list[str], query: str | None,
+                            submitted_year: int) -> tuple[dict[str, list[SimilarPaper]] | None, str]:
+    """Recent papers very similar to the manuscript, per candidate (policy.competitor_check), in one call.
+    Returns (None, reason) when the check is off or the lookup failed."""
+    cc = ctx.policy.competitor_check
+    ids = [a for a in author_ids if not a.startswith("unresolved:")]
+    if not cc.enabled or not query or not ids:
+        return None, "disabled"
+    try:
+        res = await ctx.toolbox.call("get_recent_similar_papers", {
+            "author_ids": ids, "query": query[:8000], "since_year": submitted_year - cc.window_years,
+            "min_similarity": cc.min_similarity}, RecentSimilarPapersResult, agent="conflict_checker")
+    except (ToolError, ToolUnavailable) as e:
+        ctx.tracer.emit("warning", "conflict_checker", message=f"Possible-competitor check unavailable: {e.message}")
+        return None, e.message
+    return {a.author_id: a.papers for a in res.authors}, ""
+
+
+def _apply_competitor(ctx: RunContext, data: CandidateData, found: dict | None, why: str) -> None:
+    if found is not None:
+        data.competitor_papers = found.get(data.candidate_id, [])
+    elif why != "disabled" and ctx.policy.competitor_check.as_verdict:
+        data.fetch_errors["competitor"] = why  # a rule that could not run: UNVERIFIED, never a silent pass
+
+
+async def recheck(ctx: RunContext, ms: ManuscriptContext, c: Candidate, query: str | None = None) -> ConflictReport:
     """Vet one candidate again on current data. Stores nothing: the run's own reports stay as they were."""
     since = ms.submitted_year - ctx.policy.coauthor_window_years
-    return evaluate(await _gather_candidate(ctx, c, since), ms, ctx.policy)
+    data = await _gather_candidate(ctx, c, since)
+    if data.record is not None:
+        found, why = await competitor_lookup(ctx, [c.author_id], query, ms.submitted_year)
+        _apply_competitor(ctx, data, found, why)
+    return evaluate(data, ms, ctx.policy)
 
 
 def lookup_failed(report: dict | ConflictReport) -> bool:
@@ -232,16 +261,27 @@ def merge_reports(old: ConflictReport | None, new: ConflictReport, tracer=None) 
 
 
 async def run(ctx: RunContext, ms: ManuscriptContext, candidates: list[Candidate],
-              already: dict[str, dict]) -> dict[str, ConflictReport]:
-    """Vet new candidates, and re-vet earlier ones whose lookups failed (retry on the next round)."""
+              already: dict[str, dict], query: str | None = None) -> dict[str, ConflictReport]:
+    """Vet new candidates, and re-vet earlier ones whose lookups failed (retry on the next round).
+    `query` is the manuscript text, for the possible-competitor check (skipped without it)."""
     since = ms.submitted_year - ctx.policy.coauthor_window_years
     sem = asyncio.Semaphore(ctx.policy.vetting_concurrency)
     reports: dict[str, ConflictReport] = {}
+    found: dict | None = None
+    why = "disabled"
 
     async def vet(c: Candidate) -> None:
         async with sem:
             data = await _gather_candidate(ctx, c, since)
+            if data.record is not None:
+                _apply_competitor(ctx, data, found, why)
             rep = evaluate(data, ms, ctx.policy)
+            if rep.competitor:
+                ctx.store.audit("system", "competitor_badge", {
+                    "run_id": ctx.run_id, "candidate": c.author_id, "name": c.name, "verdict": rep.verdict.value,
+                    "as_verdict": ctx.policy.competitor_check.as_verdict,
+                    "papers": [{"work_id": e.ref_id, "title": e.text, "year": e.year, "doi": e.doi,
+                                "similarity": e.similarity} for e in rep.competitor_papers]})
             prev = ConflictReport.model_validate(already[c.author_id]) if c.author_id in already else None
             rep = merge_reports(prev, rep, ctx.tracer)
             reports[c.author_id] = rep
@@ -251,9 +291,10 @@ async def run(ctx: RunContext, ms: ManuscriptContext, candidates: list[Candidate
             ctx.tracer.emit("candidate_vetted", "conflict_checker", candidate=c.author_id, name=c.name,
                             verdict=rep.verdict.value, rules=[h.rule_id for h in rep.hits],
                             overloaded=rep.overloaded, institution=current[0] if current else None,
-                            active_reviews=rep.active_reviews)
+                            active_reviews=rep.active_reviews, competitor=rep.competitor)
 
     todo = [c for c in candidates if c.author_id not in already or _lookup_failed(already[c.author_id])]
+    found, why = await competitor_lookup(ctx, [c.author_id for c in todo], query, ms.submitted_year)
     await asyncio.gather(*(vet(c) for c in todo))
     return reports
 

@@ -133,6 +133,10 @@ verdict shows its evidence instead.
 | `POST /api/runs/{rid}/reconcile` | For finished runs: fetch replies, re-check each accepting reviewer on current data, compare with their declaration (`confirmed` / `undeclared` / `data_gap` / `outside_policy` / `outside_data`). If a re-check lookup fails, compares with the invitation-time report and says so |
 | `GET /api/coverage` | Journal-wide coverage from reconciled declarations: declared co-authorships/institutions, how many our data confirmed, and each blind spot (`not_found` or `check_skipped`). Runs also carry `coverage` (vetted/invited reviewers checked completely, missing checks by rule) and each candidate its own (`ran` of `applicable` checks; checks disabled by policy or not applicable are not counted against it) |
 | `PUT /api/policy[?editor=]` | Validates with the Policy model, writes `config/policy.yaml`, audits the change set |
+| `POST /api/runs/{rid}/panel` | Recompute the expertise panel: `{size, include, exclude}`; 422 when a CONFLICT reviewer is added |
+
+Each `ConflictReport` also carries `competitor` (`true` / `false`, or `null` when the check is off or its lookup
+failed) and `competitor_papers` (title, year, DOI, similarity of each matching recent paper).
 
 Each `ConflictReport` now carries `checks` (one `RuleCheck` per rule R1-R8 with status `pass`, `hit` or `skipped`,
 plus a summary; e.g. R2/R3 are skipped when there is no affiliation, R7 when the person was not author-suggested) and
@@ -196,6 +200,37 @@ Safety rules:
 ran (skips for missing data count against it; checks disabled by policy or not applicable do not); per run, how
 many vetted and invited reviewers were checked completely; per journal (`GET /api/coverage`, Audit page), how many
 declared co-authorships and institutions our data confirmed, and every blind spot.
+
+## Possible-competitor warning
+
+Someone working on the very same research question as the authors may be a direct competitor. These are exactly the
+people an expertise ranker scores highest, because their work matches best. ReviewGuard therefore shows a neutral
+badge, **Possible competitor**: "Recent work closely overlaps this manuscript: possible competitor. Editor to
+judge." It appears on the candidate card and in the dossier, with each matching paper's title, year, DOI and
+similarity.
+
+- **When.** A candidate has at least `min_papers` papers from the last `window_years` years whose similarity to the
+  manuscript is at least `min_similarity`. The similarity is the TF-IDF cosine the expertise search already uses to
+  cite matched papers, computed by the authors-mcp tool `get_recent_similar_papers` in one call per vetting round.
+- **A badge, not a verdict** (`as_verdict: false`, the default), like "Overloaded": the candidate is still ranked.
+  With `as_verdict: true` the check is rule **R9**, a FLAG that the editor can override with a written reason. It
+  then has its own row in the per-rule view. If the lookup fails, R9 makes the candidate UNVERIFIED rather than
+  passing silently; as a badge, a failure only leaves the badge out.
+- **Audited.** Every badge is written to the audit log (`competitor_badge`) with its papers.
+
+```yaml
+competitor_check:
+  enabled: true
+  window_years: 2
+  min_similarity: 0.60
+  min_papers: 2
+  as_verdict: false   # false = badge only (default). true = also raise a FLAG.
+```
+
+Per-run overrides merge into this section key by key, e.g. `{"competitor_check": {"as_verdict": true}}` keeps the
+journal's window and thresholds.
+
+**On the realistic data** (all 60 manuscripts, 3-year policy, default thresholds): 0 of 270 shortlisted candidates (0 of 2,235 vetted) get the badge. Similarity of a whole manuscript to a single paper is low with TF-IDF: the best recent paper of a top-5 candidate scores 0.27 at the median and 0.66 at the 99th percentile, so `min_similarity: 0.60` with two papers is a strict test. Journals that want the warning to fire more often can lower `min_similarity` (each change should be checked on their own data).
 
 ## Research expertise coverage
 
@@ -293,6 +328,7 @@ in the manuscript can't change them (see `tests/test_workflow.py::test_prompt_in
 | R6 | Not found / no affiliation / same-name twin without ORCID / lookup failed / manuscript author unresolved | UNVERIFIED |
 | R7 | Author-suggested reviewer given with a free-mail or mismatched domain | FLAG |
 | R8 | Active reviews ≥ limit | Shown as overloaded; not ranked |
+| (R9) | Possible competitor: ≥ `min_papers` papers from the last `window_years` years with similarity ≥ `min_similarity` to the manuscript | A badge by default (still ranked); FLAG only with `competitor_check.as_verdict: true` |
 
 The strictest verdict wins: CONFLICT > UNVERIFIED > FLAG > CLEAR. CONFLICT can never be invited. FLAG and
 UNVERIFIED need an explicit, audited editor override.

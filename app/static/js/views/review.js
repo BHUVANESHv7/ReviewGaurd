@@ -3,7 +3,7 @@ import { api } from "../api.js";
 import { MIN_JUSTIFICATION } from "../constants.js";
 import { justOk, needsOverride, selection } from "../selection.js";
 import {
-  INJECTION_TEXT, SOURCE_LABEL, announce, avatar, emptyState, enc, errorState, fmtScore, hydrateIcons, html, icon, isInjectionWarning,
+  INJECTION_TEXT, SOURCE_LABEL, announce, competitorBadge, avatar, emptyState, enc, errorState, fmtScore, hydrateIcons, html, icon, isInjectionWarning,
   loading, mount, overloadBadge, plural, ruleChip, statusPill, store, verdictBadge,
 } from "../util.js";
 import { dossierHtml, evidenceList } from "./dossier.js";
@@ -100,7 +100,7 @@ export async function render(ctx) {
           <h3 class="cand-name" id="n-${s.author_id}"><a href="${dossierHref(s.author_id)}">${s.name}</a></h3>
           <span class="sub">${affNow(rep)}</span>
         </div>
-        ${verdictBadge("CLEAR")}
+        <div class="stack-xs" style="align-items:flex-end">${verdictBadge("CLEAR")}${rep.competitor ? competitorBadge() : ""}</div>
       </div>
       <div class="chips">${sources(rep)}</div>
       <div class="score" aria-label="Score ${fmtScore(s.score)}">
@@ -149,7 +149,7 @@ export async function render(ctx) {
           <h3 class="cand-name" id="n-${rep.candidate_id}"><a href="${dossierHref(rep.candidate_id)}">${rep.candidate_name}</a></h3>
           <span class="sub">${affNow(rep)}</span>
         </div>
-        <div class="stack-xs" style="align-items:flex-end">${verdictBadge(rep.verdict, rules.join(" "))}${rep.overloaded ? overloadBadge() : ""}</div>
+        <div class="stack-xs" style="align-items:flex-end">${verdictBadge(rep.verdict, rules.join(" "))}${rep.overloaded ? overloadBadge() : ""}${rep.competitor ? competitorBadge() : ""}</div>
       </div>
       ${rep.hits.map((h) => html`<div class="hit inset v-${h.verdict}"><div class="row">${ruleChip(h.rule_id, h.verdict)}<span class="msg">${h.message}</span></div>
         ${evidenceList(h, { max: 2 })}</div>`)}
@@ -170,7 +170,7 @@ export async function render(ctx) {
           <h3 class="cand-name" id="n-${rep.candidate_id}"><a href="${dossierHref(rep.candidate_id)}">${rep.candidate_name}</a></h3>
           <span class="sub">${affNow(rep)}</span>
         </div>
-        <div class="stack-xs" style="align-items:flex-end">${verdictBadge("CLEAR")}${kind === "over" ? overloadBadge() : ""}</div>
+        <div class="stack-xs" style="align-items:flex-end">${verdictBadge("CLEAR")}${kind === "over" ? overloadBadge() : ""}${rep.competitor ? competitorBadge() : ""}</div>
       </div>
       ${kind === "over" ? html`<div class="inset row-between"><span class="label">Review load</span>
         <span class="mono strong" style="color:var(--overloaded)">${rep.active_reviews} active (limit ${lim})</span></div>
@@ -378,7 +378,7 @@ export async function render(ctx) {
         <ul class="recipients">${ids.map((id) => {
           const r = view.reports[id];
           return html`<li>${avatar(r.candidate_name, "sm")}
-            <div class="stack-xs grow"><div class="row"><strong>${r.candidate_name}</strong>${verdictBadge(r.verdict)}${r.overloaded ? overloadBadge() : ""}</div>
+            <div class="stack-xs grow"><div class="row"><strong>${r.candidate_name}</strong>${verdictBadge(r.verdict)}${r.overloaded ? overloadBadge() : ""}${r.competitor ? competitorBadge() : ""}</div>
               ${overrides.includes(id) ? html`<span class="body-sm">Override: “${s.just[id]}”</span>` : ""}</div></li>`;
         })}</ul>
         <div class="form-grid">

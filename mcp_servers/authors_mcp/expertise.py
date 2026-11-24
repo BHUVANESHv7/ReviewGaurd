@@ -208,6 +208,24 @@ def component_scores(index: "ExpertiseIndex", components: list[str], author_ids:
             "authors": [{"author_id": a, "scores": out[a]} for a in author_ids]}
 
 
+def recent_similar_papers(index: "ExpertiseIndex", query: str, author_ids: list[str], since_year: int,
+                          min_similarity: float) -> dict[str, list[dict]]:
+    """Each author's papers from `since_year` on whose TF-IDF cosine similarity to `query` is at least
+    `min_similarity` (the same similarity the search uses to cite matched papers), best first."""
+    out: dict[str, list[dict]] = {a: [] for a in author_ids}
+    if index.work_matrix is None or not query.strip():
+        return out
+    sims = (index.work_matrix @ index.vec.transform([query]).T).toarray().ravel()
+    for a in author_ids:
+        for w in index.author_works.get(a, []):
+            work = index.works[w]
+            s = float(sims[index.work_row[w]])
+            if work["year"] >= since_year and s >= min_similarity:
+                out[a].append({"work_id": w, "title": work["title"], "year": work["year"], "similarity": round(s, 4)})
+        out[a].sort(key=lambda p: (-p["similarity"], p["work_id"]))
+    return out
+
+
 def content_signature(conn: sqlite3.Connection) -> str:
     """Hash of everything the index is built from (works, authorships, author names)."""
     h = hashlib.sha256()

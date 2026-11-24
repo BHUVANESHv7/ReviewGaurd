@@ -8,6 +8,16 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 
 # ---------------------------------------------------------------- policy ----
+class CompetitorCheck(BaseModel):
+    """Possible-competitor badge: recent papers very close to the manuscript (a badge, not a verdict, by default)."""
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool = True
+    window_years: int = Field(2, ge=1, le=10)            # papers from the last N years before submission
+    min_similarity: float = Field(0.60, ge=0.0, le=1.0)  # TF-IDF cosine to the manuscript (the search's own score)
+    min_papers: int = Field(2, ge=1, le=10)
+    as_verdict: bool = False                              # true: also a rule (R9) that raises a FLAG
+
+
 class Policy(BaseModel):
     """Per-journal conflict policy (config/policy.yaml). Every rule is tunable."""
     model_config = ConfigDict(extra="forbid")
@@ -36,6 +46,7 @@ class Policy(BaseModel):
     # reviewer's expertise in a manuscript component counts as High / Medium (below Medium: Low).
     panel_size: int = Field(3, ge=1, le=10)
     component_candidates: int = Field(3, ge=0, le=10)  # extra candidates searched per component (0 = off)
+    competitor_check: CompetitorCheck = Field(default_factory=CompetitorCheck)
     expertise_high: int = Field(70, ge=1, le=100)
     expertise_medium: int = Field(40, ge=1, le=100)
 
@@ -73,6 +84,7 @@ class Evidence(BaseModel):
     # The manuscript author this evidence links the candidate to (R1-R4). Used to reconcile declarations.
     with_author_id: str | None = None
     with_author_name: str | None = None
+    similarity: float | None = None  # possible-competitor evidence: the paper's similarity to the manuscript
 
 
 class RuleHit(BaseModel):
@@ -116,6 +128,9 @@ class ConflictReport(BaseModel):
     expertise: float = 0.0
     checks: list[RuleCheck] = Field(default_factory=list)
     profile: CandidateProfile | None = None
+    # Possible-competitor badge (policy competitor_check). None = not checked (disabled or lookup failed).
+    competitor: bool | None = None
+    competitor_papers: list[Evidence] = Field(default_factory=list)
 
 
 # ------------------------------------------------------------ agent I/O -----
@@ -210,6 +225,25 @@ class ComponentScoresResult(BaseModel):
     reference: dict[str, float]           # per component: the top-1% author strength that scores 100
     supporting_papers: dict[str, int]     # per component: papers in the database with any match
     authors: list[AuthorComponentScores]
+
+
+class SimilarPaper(BaseModel):
+    work_id: str
+    title: str
+    year: int
+    doi: str | None = None
+    similarity: float
+
+
+class AuthorSimilarPapers(BaseModel):
+    author_id: str
+    papers: list[SimilarPaper]
+
+
+class RecentSimilarPapersResult(BaseModel):
+    since_year: int
+    min_similarity: float
+    authors: list[AuthorSimilarPapers]
 
 
 class ExpertHit(BaseModel):

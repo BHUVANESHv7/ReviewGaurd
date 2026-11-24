@@ -95,7 +95,8 @@ async def n_vet_candidates(state: dict, ctx: RunContext) -> dict:
     ms = ms_from_dict(state["ms_context"])
     cands = [Candidate.model_validate(c) for c in state["candidates"].values()]
     already = dict(state.get("reports", {}))
-    new = await conflict_checker.run(ctx, ms, cands, already)
+    query = candidate_finder.manuscript_query(state["manuscript"], ManuscriptTopics.model_validate(state["topics"]))
+    new = await conflict_checker.run(ctx, ms, cands, already, query)
     already.update({k: v.model_dump(mode="json") for k, v in new.items()})
     counts: dict[str, int] = {}
     for r in already.values():

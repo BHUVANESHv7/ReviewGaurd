@@ -88,6 +88,10 @@ export function verdictBadge(v, extra = "") {
 export function overloadBadge() {
   return html`<span class="badge v-OVERLOADED">${icon("cycle")}<span>Overloaded</span></span>`;
 }
+export const COMPETITOR_TEXT = "Recent work closely overlaps this manuscript: possible competitor. Editor to judge.";
+export function competitorBadge() {
+  return html`<span class="badge v-COMPETITOR" title="${COMPETITOR_TEXT}">${icon("users")}<span>Possible competitor</span></span>`;
+}
 
 // Real rule meanings (app/conflict/rules.py). `short` is for chips; `title` for matrices.
 export const RULES = {
@@ -107,6 +111,8 @@ export const RULES = {
         help: () => "Author-suggested reviewer given with a free-mail or mismatched email domain" },
   R8: { short: "Overloaded", title: "Review load", verdict: "OVERLOADED",
         help: (p) => `${p?.max_active_reviews ?? "N"} or more active reviews: shown, but not ranked (a badge, not a verdict)` },
+  R9: { short: "Competitor", title: "Possible competitor", verdict: "FLAG",
+        help: (p) => `At least ${p?.competitor_check?.min_papers ?? "N"} papers from the last ${p?.competitor_check?.window_years ?? "N"} years closely overlap the manuscript (only a rule when the policy says so)` },
 };
 export function ruleChip(id, verdict) {
   const r = RULES[id];

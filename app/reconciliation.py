@@ -19,7 +19,7 @@ import asyncio
 import json
 import time
 
-from app.agents import conflict_checker
+from app.agents import candidate_finder, conflict_checker
 from app.agents.base import RunContext
 from app.conflict.reconcile import reconcile
 from app.db import Store
@@ -28,7 +28,7 @@ from app.llm import LLMClient
 from app.mcp_client import ServerSpec, ToolError, ToolUnavailable, Toolbox
 from app.observability import Tracer
 from app.schemas import (
-    Candidate, ConflictReport, Policy, Reconciliation, RecordResponse, ReviewerResponse,
+    Candidate, ConflictReport, ManuscriptTopics, Policy, Reconciliation, RecordResponse, ReviewerResponse,
     ReviewerResponses,
 )
 
@@ -119,7 +119,9 @@ async def reconcile_run(store: Store, settings, run_id: str, *, providers=None, 
 async def _reconcile_one(ctx: RunContext, state: dict, ms, resp: ReviewerResponse, warnings: list[str]) -> dict:
     rid = resp.reviewer_id
     original = ConflictReport.model_validate(state["reports"][rid])
-    fresh = await conflict_checker.recheck(ctx, ms, Candidate.model_validate(state["candidates"][rid]))
+    query = (candidate_finder.manuscript_query(state["manuscript"], ManuscriptTopics.model_validate(state["topics"]))
+             if state.get("topics") else None)
+    fresh = await conflict_checker.recheck(ctx, ms, Candidate.model_validate(state["candidates"][rid]), query)
     notes = list(warnings)
     if conflict_checker.lookup_failed(fresh):
         report, compared_with = original, "invitation_report"

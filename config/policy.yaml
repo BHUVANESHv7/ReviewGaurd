@@ -31,6 +31,16 @@ free_mail_domains: [gmail.com, yahoo.com, outlook.com, hotmail.com, 163.com, qq.
 # R8: reviewers with this many active reviews are shown but not ranked
 max_active_reviews: 3
 
+# Possible competitor: reviewers whose recent papers closely overlap the manuscript may be working on the same
+# question. A badge for the editor (like "Overloaded"), not a verdict, unless as_verdict: true (rule R9 -> FLAG).
+# min_similarity is the TF-IDF cosine of a paper to the manuscript text, the same score the expertise search uses.
+competitor_check:
+  enabled: true
+  window_years: 2
+  min_similarity: 0.60
+  min_papers: 2
+  as_verdict: false   # false = badge only (default). true = also raise a FLAG.
+
 # Research expertise coverage: reviewers per complementary panel, and the 0-100 component scores that count
 # as High / Medium expertise (100 = as strong as the field's top 1% of authors; below Medium = Low).
 panel_size: 3

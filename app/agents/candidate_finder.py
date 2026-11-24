@@ -12,11 +12,16 @@ from app.agents.base import RunContext
 from app.schemas import Candidate, FindAuthorsResult, ManuscriptTopics, SearchExpertsResult
 
 
+def manuscript_query(manuscript: dict, topics: ManuscriptTopics) -> str:
+    """The text the expertise search matches against (also used by the possible-competitor check)."""
+    return " ".join([manuscript["title"], topics.search_query, " ".join(topics.keywords), manuscript["abstract"]])
+
+
 async def run(ctx: RunContext, manuscript: dict, topics: ManuscriptTopics, exclude_ids: list[str],
               widen_round: int) -> list[Candidate]:
     p = ctx.policy
     top_k = p.candidate_pool + widen_round * p.widen_step
-    query = " ".join([manuscript["title"], topics.search_query, " ".join(topics.keywords), manuscript["abstract"]])
+    query = manuscript_query(manuscript, topics)
     res = await ctx.toolbox.call("search_experts", {"query": query[:4000], "top_k": top_k,
                                                     "exclude_ids": exclude_ids}, SearchExpertsResult,
                                  agent="candidate_finder")

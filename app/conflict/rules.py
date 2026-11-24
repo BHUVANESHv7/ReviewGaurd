@@ -12,10 +12,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 LOOKUP_FAILED = "Some checks could not run because a data lookup failed"
+# Possible-competitor badge (and R9 when policy.competitor_check.as_verdict): neutral wording on purpose.
+COMPETITOR_TEXT = "Recent work closely overlaps this manuscript: possible competitor. Editor to judge."
 
 from app.schemas import (
     Affiliation, AuthorRecord, CandidateProfile, CoauthorLink, ConflictReport, Evidence, LinkedRecord, MatchedWork,
-    Policy, ProfileAffiliation, ReviewerLoad, RuleCheck, RuleHit, Verdict, stricter,
+    Policy, ProfileAffiliation, ReviewerLoad, RuleCheck, RuleHit, SimilarPaper, Verdict, stricter,
 )
 
 
@@ -72,6 +74,8 @@ class CandidateData:
     expertise: float = 0.0
     matched_works: list[MatchedWork] = field(default_factory=list)
     linked: list["LinkedCandidate"] = field(default_factory=list)  # other records linked to the candidate
+    # Recent papers very similar to the manuscript (policy.competitor_check). None = not looked up / failed.
+    competitor_papers: list[SimilarPaper] | None = None
 
 
 @dataclass
@@ -230,8 +234,28 @@ def r7_suggested_email(c: CandidateData, p: Policy) -> list[RuleHit]:
 RULE_TITLES = {
     "R1": "Recent co-authorship", "R2": "Same current institution", "R3": "Shared institution within window",
     "R4": "Shared recent co-authors", "R5": "Is a manuscript author", "R6": "Data complete and unambiguous",
-    "R7": "Suggested-reviewer email", "R8": "Review load",
+    "R7": "Suggested-reviewer email", "R8": "Review load", "R9": "Possible competitor",
 }
+
+
+def competitor_evidence(c: CandidateData, p: Policy) -> tuple[bool | None, list[Evidence]]:
+    """(badge, evidence) for the possible-competitor check. None = not checked (disabled, or the lookup failed).
+    The papers come already filtered by the policy (window and similarity); the badge needs min_papers of them."""
+    cc = p.competitor_check
+    if not cc.enabled or c.record is None or c.competitor_papers is None:
+        return None, []
+    ev = [Evidence(kind="paper", text=f"\"{x.title}\" ({x.year}), similarity {x.similarity:.2f}", doi=x.doi,
+                   year=x.year, ref_id=x.work_id, similarity=x.similarity) for x in c.competitor_papers]
+    badge = len(ev) >= cc.min_papers
+    return badge, (ev if badge else [])
+
+
+def r9_competitor(c: CandidateData, p: Policy) -> list[RuleHit]:
+    """Only when policy.competitor_check.as_verdict: the possible-competitor badge also raises a FLAG."""
+    if not (p.competitor_check.enabled and p.competitor_check.as_verdict):
+        return []
+    badge, ev = competitor_evidence(c, p)
+    return [RuleHit(rule_id="R9", verdict=Verdict.FLAG, message=COMPETITOR_TEXT, evidence=ev)] if badge else []
 
 
 def build_checks(c: CandidateData, ms: ManuscriptContext, p: Policy, hits: list[RuleHit],
@@ -279,6 +303,12 @@ def build_checks(c: CandidateData, ms: ManuscriptContext, p: Policy, hits: list[
         txt = f"{c.load.active_reviews} active review(s); limit {p.max_active_reviews}"
         checks.append(RuleCheck(rule_id="R8", status="hit" if overloaded else "pass",
                                 summary=("Overloaded: " if overloaded else "") + txt))
+    cc = p.competitor_check
+    if cc.enabled and cc.as_verdict:  # R9 is a rule only when the policy makes it one
+        add("R9", not_found if no_record else (
+            "Skipped: similar-paper lookup failed" if c.competitor_papers is None else None),
+            f"Fewer than {cc.min_papers} papers from the last {cc.window_years} years with similarity "
+            f">= {cc.min_similarity:.2f} to this manuscript")
     return checks
 
 
@@ -371,6 +401,7 @@ def evaluate(c: CandidateData, ms: ManuscriptContext, p: Policy) -> ConflictRepo
         hits += r4_second_degree(c, direct_ms, p)
         hits += linked_hits(c, ms, p, hits)
         hits += r7_suggested_email(c, p)
+        hits += r9_competitor(c, p)
     verdict = Verdict.CLEAR
     for h in hits:
         verdict = stricter(verdict, h.verdict)
@@ -382,7 +413,9 @@ def evaluate(c: CandidateData, ms: ManuscriptContext, p: Policy) -> ConflictRepo
                             evidence=[Evidence(kind="data", text=f"Unresolved author: {n}") for n in ms.unresolved_authors]))
         verdict = Verdict.UNVERIFIED
     overloaded = bool(c.load and c.load.active_reviews >= p.max_active_reviews)  # R8
+    competitor, comp_ev = competitor_evidence(c, p)  # badge (like R8), a verdict only via R9 above
     return ConflictReport(candidate_id=c.candidate_id, candidate_name=c.name, verdict=verdict, hits=hits,
                           overloaded=overloaded, active_reviews=c.load.active_reviews if c.load else None,
                           sources=c.sources, expertise=c.expertise,
-                          checks=build_checks(c, ms, p, hits, overloaded), profile=build_profile(c))
+                          checks=build_checks(c, ms, p, hits, overloaded), profile=build_profile(c),
+                          competitor=competitor, competitor_papers=comp_ev)

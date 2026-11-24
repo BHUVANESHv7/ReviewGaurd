@@ -186,6 +186,8 @@ main:focus { box-shadow: none; }
 .v-CONFLICT { color: var(--conflict); background: var(--conflict-bg); border-color: var(--conflict-bd); }
 .v-UNVERIFIED { color: var(--unverified); background: var(--unverified-bg); border-color: var(--unverified-bd); }
 .v-OVERLOADED { color: var(--overloaded); background: var(--overloaded-bg); border-color: var(--overloaded-bd); }
+/* Possible competitor: neutral grey, it is a note for the editor, not an accusation */
+.v-COMPETITOR { color: #4a5565; background: #f1f3f6; border-color: #d3d8e0; }
 .v-NEUTRAL { color: var(--slate); background: var(--inset); border-color: var(--line); }
 .v-NAVY { color: #fff; background: var(--navy); border-color: var(--navy); }
 .v-ERROR { color: var(--error); background: #fff1ef; border-color: #f3b8b1; }

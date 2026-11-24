@@ -26,6 +26,15 @@ const SECTIONS = [
     ["max_active_reviews", "R8 · Review limit", "number",
       "Reviewers with this many active reviews are shown as overloaded and not ranked. This is a badge, not a verdict.", { min: 1, max: 20 }],
   ]],
+  ["Possible competitor", [
+    ["competitor_check.enabled", "Check for possible competitors", "bool",
+      "Badge reviewers whose recent papers closely overlap the manuscript: they may be working on the same question. A badge for the editor, not an accusation."],
+    ["competitor_check.window_years", "Recent = last N years", "number", "Only papers from this many years before submission count.", { min: 1, max: 10 }],
+    ["competitor_check.min_similarity", "Minimum similarity", "number", "Similarity of a paper to the manuscript (0-1, the same TF-IDF score the expertise search uses).", { min: 0, max: 1, step: 0.01 }],
+    ["competitor_check.min_papers", "Minimum papers", "number", "How many such recent papers give the badge.", { min: 1, max: 10 }],
+    ["competitor_check.as_verdict", "Also raise a FLAG (rule R9)", "bool",
+      "Off: a badge only, and the reviewer is still ranked. On: the badge is also rule R9, a FLAG the editor can override with a written reason."],
+  ]],
   ["Expertise coverage", [
     ["panel_size", "Panel size", "number", "How many reviewers the complementary panel should have (the journal's required reviewer count).", { min: 1, max: 10 }],
     ["expertise_high", "High expertise from score", "number", "Component scores (0-100, where 100 = as strong as the field's top 1% of authors) at or above this are High.", { min: 1, max: 100 }],
@@ -66,6 +75,14 @@ function field([name, label, type, help, extra = {}], value) {
     <span class="help" id="${id}-h">${help}</span></div>`;
 }
 
+const getPath = (obj, path) => path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
+function setPath(obj, path, value) {
+  const keys = path.split(".");
+  let o = obj;
+  for (const k of keys.slice(0, -1)) o = o[k] = o[k] && typeof o[k] === "object" ? o[k] : {};
+  o[keys[keys.length - 1]] = value;
+}
+
 export async function render(ctx) {
   const { main } = ctx;
   mount(main, loading("Loading policy"));
@@ -87,7 +104,7 @@ export async function render(ctx) {
       <div id="policy-msg">${result}</div>
       ${SECTIONS.map(([title, fields]) => html`<section class="card pad-lg stack" aria-label="${title}">
         <h2 class="section-title">${title}</h2>
-        <div class="form-grid">${fields.map((f) => field(f, p[f[0]]))}</div>
+        <div class="form-grid">${fields.map((f) => field(f, getPath(p, f[0])))}</div>
       </section>`)}
       <section class="card pad-lg stack-sm">
         <div class="field"><label for="p-editor">Your name (for the audit log)</label>
@@ -101,14 +118,17 @@ export async function render(ctx) {
   }
 
   function read(form) {
-    const out = {};
+    // Start from the saved policy so settings without a field on this page are kept, not reset to defaults.
+    const out = JSON.parse(JSON.stringify(policy));
     for (const [, fields] of SECTIONS) {
       for (const [name, , type] of fields) {
         const el = form.elements[name];
-        if (type === "bool") out[name] = el.checked;
-        else if (type === "list") out[name] = el.value.split(/[\s,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
-        else if (type === "number") out[name] = el.value === "" ? null : Number(el.value);
-        else out[name] = el.value.trim();
+        let v;
+        if (type === "bool") v = el.checked;
+        else if (type === "list") v = el.value.split(/[\s,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+        else if (type === "number") v = el.value === "" ? null : Number(el.value);
+        else v = el.value.trim();
+        setPath(out, name, v);
       }
     }
     return out;

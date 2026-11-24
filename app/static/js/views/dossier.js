@@ -3,7 +3,7 @@ import { MIN_JUSTIFICATION } from "../constants.js";
 import { OUTCOME, REPLY, chip } from "../recon.js";
 import { justOk, needsOverride, selection } from "../selection.js";
 import {
-  RULES, SOURCE_LABEL, VERDICT_ICON, avatar, enc, fmtScore, html, icon, overloadBadge, plural, ruleChip, verdictBadge,
+  COMPETITOR_TEXT, RULES, SOURCE_LABEL, VERDICT_ICON, competitorBadge, avatar, enc, fmtScore, html, icon, overloadBadge, plural, ruleChip, verdictBadge,
 } from "../util.js";
 
 const KIND_ICON = { paper: "file", institution: "building", bridge: "users", email: "mail", data: "info", identity: "id" };
@@ -135,7 +135,7 @@ export function dossierHtml(d, view) {
 
   <section class="verdict-hero v-${rep.verdict}" aria-label="Verdict">
     <span class="vicon">${icon(VERDICT_ICON[rep.verdict])}</span>
-    <div class="stack-xs"><div class="row">${verdictBadge(rep.verdict)}${rep.overloaded ? overloadBadge() : ""}
+    <div class="stack-xs"><div class="row">${verdictBadge(rep.verdict)}${rep.overloaded ? overloadBadge() : ""}${rep.competitor ? competitorBadge() : ""}
       ${rep.hits.map((h) => h.rule_id).filter((x, i, a) => a.indexOf(x) === i).map((r) => ruleChip(r, rep.hits.find((h) => h.rule_id === r).verdict))}</div>
       <h3>${hero.title}</h3><p>${hero.body}</p></div>
   </section>
@@ -150,6 +150,15 @@ export function dossierHtml(d, view) {
         <span class="meter"><span>similarity ${fmtScore(w.score)}</span><span class="bar"><span style="width:${Math.round(Math.min(1, w.score) * 100)}%"></span></span></span>
       </div>`)}</div>` : html`<p class="muted">No matched papers: this person entered as an author-suggested reviewer, not from the expertise search.</p>`}
   </section>
+
+  ${rep.competitor ? html`<section class="card stack-sm" aria-labelledby="d-comp">
+    <div class="card-head" style="margin:0"><h3 id="d-comp" class="section-title">${icon("users")}Possible competitor</h3>${competitorBadge()}</div>
+    <p class="body-sm">${COMPETITOR_TEXT}</p>
+    <ul class="works">${(rep.competitor_papers || []).map((e) => html`<li>${icon("file")}<span>${e.text}
+      ${e.doi ? html`<span class="mono muted">doi:${e.doi}</span>` : ""}</span></li>`)}</ul>
+    <p class="help">Recent papers (last ${p.competitor_check?.window_years ?? "?"} years) with similarity to the manuscript of at least
+      ${p.competitor_check?.min_similarity ?? "?"}. ${p.competitor_check?.as_verdict ? "Policy makes this rule R9 (a FLAG)." : "A badge only: the reviewer is still ranked."}</p>
+  </section>` : ""}
 
   ${rep.hits.length ? html`<section class="card stack-sm" aria-labelledby="d-ev">
     <h3 id="d-ev" class="section-title">${icon("gavel")}Evidence</h3>
