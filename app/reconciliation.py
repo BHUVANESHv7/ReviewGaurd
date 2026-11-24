@@ -101,7 +101,8 @@ async def reconcile_run(store: Store, settings, run_id: str, *, providers=None, 
             if not accepted:
                 return view(store, run_id)
             ctx = RunContext(run_id=run_id, store=store, tracer=tracer, toolbox=tb,
-                             llm=LLMClient(tracer, providers, settings), policy=policy, settings=settings)
+                             llm=LLMClient(tracer, providers, settings, policy.llm_privacy), policy=policy,
+                             settings=settings)
             warnings: list[str] = []
             try:  # manuscript authors on current data too (new co-authors, moves)
                 ms, _ = await conflict_checker.resolve_manuscript_authors(ctx, state["manuscript"])

@@ -15,6 +15,7 @@ import uuid
 from app.agents.base import RunContext
 from app.config import Settings, get_settings
 from app.conflict.coverage import run_coverage
+from app import privacy
 from app.conflict.policy import load_policy
 from app.db import Store
 from app.graph.engine import Runner
@@ -85,7 +86,8 @@ class JobManager:
                 async with Toolbox(tracer, self.settings, servers=self.servers, env=self.server_env,
                                    concurrency=policy.vetting_concurrency) as tb:
                     ctx = RunContext(run_id=run_id, store=self.store, tracer=tracer, toolbox=tb,
-                                     llm=LLMClient(tracer, self.providers, self.settings), policy=policy,
+                                     llm=LLMClient(tracer, self.providers, self.settings, policy.llm_privacy),
+                                     policy=policy,
                                      settings=self.settings)
                     runner = Runner(build_graph(policy), self.store, tracer, self.settings.max_steps,
                                     self.settings.max_run_seconds)
@@ -208,6 +210,13 @@ def run_progress(store: Store, run_id: str, status: str, next_node: str | None, 
             "vetted": len(vetted), "total_candidates": max(total, len(vetted)), "node_ms": node_ms}
 
 
+def llm_disclosure(store: Store, run_id: str) -> dict:
+    """What this run sent to an LLM (from the audit log, which never holds the content)."""
+    rows = store.query("SELECT action, details FROM audit_log WHERE action IN ('llm_data_sent', 'llm_not_sent') "
+                       "AND json_extract(details, '$.run_id') = ? ORDER BY id", (run_id,))
+    return privacy.disclosure([{"action": r["action"], **json.loads(r["details"])} for r in rows])
+
+
 def run_view(store: Store, run_id: str) -> dict:
     row = store.one("SELECT * FROM runs WHERE id=?", (run_id,))
     if not row:
@@ -227,6 +236,7 @@ def run_view(store: Store, run_id: str) -> dict:
         "injection_detected": state.get("injection_detected", False),
         "ranker_provider": state.get("ranker_provider"),
         "expertise_coverage": state.get("expertise_coverage"),
+        "llm_disclosure": llm_disclosure(store, run_id),
         "created_at": row["created_at"], "updated_at": row["updated_at"],
         "progress": run_progress(store, run_id, row["status"], row["next_node"], state),
         "coverage": run_coverage(state.get("reports", {}), [i["reviewer_id"] for i in state.get("invitations", [])]),

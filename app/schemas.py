@@ -18,6 +18,13 @@ class CompetitorCheck(BaseModel):
     as_verdict: bool = False                              # true: also a rule (R9) that raises a FLAG
 
 
+class LlmPrivacy(BaseModel):
+    """What manuscript data may be sent to an external LLM (app/privacy.py)."""
+    model_config = ConfigDict(extra="forbid")
+    data_sharing: Literal["none", "abstract_only", "full_text"] = "abstract_only"
+    redact_identities: bool = True  # strip author names, emails, affiliations (and candidate names) from what is sent
+
+
 class Policy(BaseModel):
     """Per-journal conflict policy (config/policy.yaml). Every rule is tunable."""
     model_config = ConfigDict(extra="forbid")
@@ -47,6 +54,7 @@ class Policy(BaseModel):
     panel_size: int = Field(3, ge=1, le=10)
     component_candidates: int = Field(3, ge=0, le=10)  # extra candidates searched per component (0 = off)
     competitor_check: CompetitorCheck = Field(default_factory=CompetitorCheck)
+    llm_privacy: LlmPrivacy = Field(default_factory=LlmPrivacy)
     expertise_high: int = Field(70, ge=1, le=100)
     expertise_medium: int = Field(40, ge=1, le=100)
 

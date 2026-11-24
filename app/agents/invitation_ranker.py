@@ -15,6 +15,7 @@ from app.agents.base import RunContext
 from app.expertise import coverage as expertise_coverage
 from app.expertise import panel as panel_optimizer
 from app.mcp_client import ToolError, ToolUnavailable
+from app.privacy import manuscript_identities
 from app.schemas import (
     Candidate, ComponentScoresResult, ConflictReport, ManuscriptTopics, RankedInvitation, RankerReasons, Verdict,
 )
@@ -54,7 +55,8 @@ def categorize(reports: dict[str, ConflictReport]) -> dict[str, list[str]]:
 
 
 async def run(ctx: RunContext, manuscript: dict, candidates: dict[str, Candidate],
-              reports: dict[str, ConflictReport]) -> tuple[list[RankedInvitation], str]:
+              reports: dict[str, ConflictReport],
+              author_affiliations: list[str] | None = None) -> tuple[list[RankedInvitation], str]:
     p = ctx.policy
     usable = [cid for cid, r in reports.items() if r.verdict == Verdict.CLEAR and not r.overloaded]
     scored = []
@@ -67,16 +69,24 @@ async def run(ctx: RunContext, manuscript: dict, candidates: dict[str, Candidate
     top = scored[: p.shortlist_size]
     if not top:
         return [], "none"
-    payload = [{"id": cid, "name": candidates[cid].name,
+    # With redaction on, candidate names go out as "Reviewer 1", "Reviewer 2"... and are put back afterwards.
+    redact = ctx.policy.llm_privacy.redact_identities
+    alias = {cid: (f"Reviewer {i}" if redact else candidates[cid].name) for i, (_, cid, _) in enumerate(top, start=1)}
+    payload = [{"id": cid, "name": alias[cid],
                 "best_papers": [f"{w.title} ({w.year})" for w in candidates[cid].matched_works[:2]],
                 "active_reviews": reports[cid].active_reviews} for _, cid, _ in top]
-    user = f"Manuscript: {manuscript['title']}\n\nCandidates (JSON):\n{json.dumps(payload, indent=1)}"
+    fields = {"title": manuscript["title"], "candidates": json.dumps(payload, indent=1)}
+    identities = manuscript_identities(manuscript, (author_affiliations or [])
+                                       + ([candidates[cid].name for _, cid, _ in top] if redact else []))
     fallback = lambda: RankerReasons(reasons={cid: _template_reason(candidates[cid], reports[cid])  # noqa: E731
                                               for _, cid, _ in top})
-    reasons, provider = await ctx.llm.complete_json("invitation_ranker", SYSTEM, user, RankerReasons, fallback)
+    reasons, provider = await ctx.llm.complete_json("invitation_ranker", SYSTEM, fields, RankerReasons, fallback,
+                                                    identities=identities)
     ranked = []
     for i, (score, cid, avail) in enumerate(top, start=1):
         reason = reasons.reasons.get(cid)
+        if reason and redact:
+            reason = re.sub(rf"\b{re.escape(alias[cid])}\b", candidates[cid].name, reason)
         if not reason or GENDERED.search(reason):  # gender is unknown: never let a guessed pronoun into an email
             reason = _template_reason(candidates[cid], reports[cid])
         ranked.append(RankedInvitation(author_id=cid, name=candidates[cid].name, rank=i, score=score,

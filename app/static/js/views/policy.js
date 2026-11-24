@@ -26,6 +26,13 @@ const SECTIONS = [
     ["max_active_reviews", "R8 · Review limit", "number",
       "Reviewers with this many active reviews are shown as overloaded and not ranked. This is a badge, not a verdict.", { min: 1, max: 20 }],
   ]],
+  ["Manuscript confidentiality (LLM)", [
+    ["llm_privacy.data_sharing", "Data sent to the LLM", "select",
+      "Manuscripts under review are confidential. None: no external LLM call at all (offline fallback). Abstract only: title, abstract and keywords. Full text: everything the agent uses. Every call is audited without its content.",
+      { options: [["none", "None (offline)"], ["abstract_only", "Title, abstract and keywords"], ["full_text", "Full text"]] }],
+    ["llm_privacy.redact_identities", "Redact identities", "bool",
+      "Remove manuscript author names, emails and affiliations, and candidate reviewer names, from anything sent."],
+  ]],
   ["Possible competitor", [
     ["competitor_check.enabled", "Check for possible competitors", "bool",
       "Badge reviewers whose recent papers closely overlap the manuscript: they may be working on the same question. A badge for the editor, not an accusation."],

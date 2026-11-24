@@ -10,6 +10,7 @@ import re
 from collections import Counter
 
 from app.agents.base import RunContext
+from app.privacy import manuscript_identities
 from app.schemas import ManuscriptTopics, ResearchComponent
 from app.text import INJECTION, detect_injection  # noqa: F401  (re-exported)
 
@@ -152,8 +153,10 @@ def components_for(manuscript: dict, topics: ManuscriptTopics) -> list[ResearchC
 
 
 async def run(ctx: RunContext, manuscript: dict) -> tuple[ManuscriptTopics, str]:
-    user = (f"<manuscript>\nTitle: {manuscript['title']}\n\nAbstract: {manuscript['abstract']}\n\n"
-            f"Author keywords: {', '.join(manuscript['keywords'])}\n</manuscript>")
+    # Named fields: the LLM client sends only what policy.llm_privacy allows, redacted (app/privacy.py).
+    fields = {"title": manuscript["title"], "abstract": manuscript["abstract"],
+              "keywords": ", ".join(manuscript["keywords"])}
     return await ctx.llm.complete_json(
-        "topic_extractor", SYSTEM, user, ManuscriptTopics,
-        fallback=lambda: heuristic_topics(manuscript["title"], manuscript["abstract"], manuscript["keywords"]))
+        "topic_extractor", SYSTEM, fields, ManuscriptTopics,
+        fallback=lambda: heuristic_topics(manuscript["title"], manuscript["abstract"], manuscript["keywords"]),
+        identities=manuscript_identities(manuscript))

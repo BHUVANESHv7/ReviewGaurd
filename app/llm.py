@@ -32,6 +32,8 @@ from pydantic import BaseModel, ValidationError
 
 from app.config import Settings, get_settings
 from app.observability import Tracer, estimate_tokens
+from app.privacy import Shared, prepare
+from app.schemas import LlmPrivacy
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -51,6 +53,7 @@ class Completion(BaseModel):
 class Provider:
     name = "base"
     model = "none"
+    endpoint = ""  # host the data goes to (shown to the editor and audited)
 
     def __init__(self) -> None:
         self.disabled_until = 0.0
@@ -150,6 +153,7 @@ def _raise_for(resp: requests.Response, provider: str) -> None:
 
 class GeminiProvider(Provider):
     name = "gemini"
+    endpoint = "generativelanguage.googleapis.com"
 
     def __init__(self, api_key: str | list[str], model: str):
         super().__init__()
@@ -196,6 +200,7 @@ class OpenAIProvider(Provider):
         super().__init__()
         self.model, self.base_url = model, base_url.rstrip("/")
         self.name = provider_name(self.base_url)
+        self.endpoint = urlparse(self.base_url).hostname or ""
         self.ring = key_ring(self.base_url, parse_keys(api_key) if isinstance(api_key, str) else list(api_key))
 
     async def complete(self, system: str, user: str, timeout: float) -> Completion:
@@ -245,14 +250,34 @@ def parse_json(text: str) -> dict:
 
 
 class LLMClient:
-    def __init__(self, tracer: Tracer, providers: list[Provider] | None = None, settings: Settings | None = None):
+    """The only way the app talks to an LLM. Every call passes the data-sharing policy (policy.llm_privacy):
+    agents hand over named fields, never raw text, and only what the policy allows is sent, redacted. Each send
+    is audited (provider, model, policy level, field names, character count; never the content)."""
+
+    def __init__(self, tracer: Tracer, providers: list[Provider] | None = None, settings: Settings | None = None,
+                 privacy: LlmPrivacy | None = None):
         self.settings = settings or get_settings()
         self.tracer = tracer
         self.providers = default_providers(self.settings) if providers is None else providers
+        self.privacy = privacy or LlmPrivacy()
 
-    async def complete_json(self, agent: str, system: str, user: str, schema: type[T],
-                            fallback: Callable[[], T] | Callable[[], Awaitable[T]]) -> tuple[T, str]:
-        """Returns (validated output, provider name used)."""
+    def _audit(self, action: str, **details) -> None:
+        self.tracer.store.audit("system", action, {"run_id": self.tracer.run_id, **details})
+
+    async def complete_json(self, agent: str, system: str, fields: dict[str, str], schema: type[T],
+                            fallback: Callable[[], T] | Callable[[], Awaitable[T]],
+                            identities: list[str] | tuple = ()) -> tuple[T, str]:
+        """Returns (validated output, provider name used). `fields` are the named inputs the agent offers
+        (title, abstract, keywords, candidates, ...); `identities` are strings to redact (author names, ...)."""
+        if not isinstance(fields, dict):
+            raise TypeError("complete_json takes named fields: raw text would bypass the data-sharing policy")
+        shared = prepare(self.privacy.data_sharing, self.privacy.redact_identities, fields, list(identities))
+        if shared is None:
+            self._audit("llm_not_sent", agent=agent, data_sharing="none",
+                        reason="policy llm_privacy.data_sharing is none: offline fallback used")
+            self.tracer.emit("llm_skipped", agent, reason="data_sharing: none")
+            return await self._fallback(agent, system, "", fallback, report=False)
+        user = shared.text
         schema_hint = json.dumps(schema.model_json_schema())[:3000]
         system_full = f"{system}\n\nReturn ONLY a JSON object matching this JSON Schema:\n{schema_hint}"
         for p in self.providers:
@@ -286,6 +311,7 @@ class LLMClient:
                     out = schema.model_validate(parse_json(comp.text))
                     self.tracer.llm_call(agent, p.name, p.model, in_tok, out_tok,
                                          (time.perf_counter() - t0) * 1000, attempts, True)
+                    self._audit_sent(agent, p, shared, attempts, True)
                     return out, p.name
                 except (json.JSONDecodeError, ValidationError, ValueError) as e:
                     last_err = f"invalid output: {str(e)[:200]}"
@@ -296,13 +322,23 @@ class LLMClient:
                               f"({str(e)[:300]}). Reply again with ONLY the corrected JSON object.")
             self.tracer.llm_call(agent, p.name, p.model, in_tok, out_tok, (time.perf_counter() - t0) * 1000,
                                  attempts, False, last_err)
-        # Every provider failed (or none configured): deterministic fallback keeps the workflow alive.
+            self._audit_sent(agent, p, shared, attempts, False)
+        return await self._fallback(agent, system, user, fallback, report=bool(self.providers))
+
+    def _audit_sent(self, agent: str, p: Provider, shared: Shared, attempts: int, ok: bool) -> None:
+        self._audit("llm_data_sent", agent=agent, provider=p.name, model=p.model, endpoint=p.endpoint,
+                    data_sharing=shared.level, redacted=shared.redacted, fields=shared.fields,
+                    fields_withheld=shared.dropped, chars=shared.chars, attempts=attempts, ok=ok)
+
+    async def _fallback(self, agent: str, system: str, user: str, fallback, report: bool) -> tuple:
+        """Every provider failed, none is configured, or the policy forbids sending: the deterministic fallback
+        keeps the workflow alive."""
         t0 = time.perf_counter()
         result = fallback()
         if asyncio.iscoroutine(result):
             result = await result
         self.tracer.llm_call(agent, "offline", "offline-heuristic", estimate_tokens(system + user),
                              estimate_tokens(result.model_dump_json()), (time.perf_counter() - t0) * 1000, 1, True)
-        if self.providers:
+        if report:
             self.tracer.emit("llm_fallback", agent, reason="all LLM providers failed; used deterministic fallback")
         return result, "offline"

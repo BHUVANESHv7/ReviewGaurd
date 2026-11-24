@@ -41,6 +41,14 @@ competitor_check:
   min_papers: 2
   as_verdict: false   # false = badge only (default). true = also raise a FLAG.
 
+# Manuscript confidentiality for LLM calls (topic extraction, ranking reasons). Manuscripts under review are
+# unpublished: none = never call an external LLM (offline fallback); abstract_only = title, abstract and
+# keywords only; full_text = everything the agent uses. redact_identities strips author names, emails and
+# affiliations (and candidate names) from what is sent. A self-hosted model keeps everything local (README).
+llm_privacy:
+  data_sharing: abstract_only   # none | abstract_only | full_text
+  redact_identities: true       # strip author names, emails, affiliations
+
 # Research expertise coverage: reviewers per complementary panel, and the 0-100 component scores that count
 # as High / Medium expertise (100 = as strong as the field's top 1% of authors; below Medium = Low).
 panel_size: 3

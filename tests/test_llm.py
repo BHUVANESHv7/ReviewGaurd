@@ -36,7 +36,7 @@ def client(env, *providers):
 
 
 def run(c, agent="topic_extractor"):
-    return asyncio.run(c.complete_json(agent, "sys", "user", ManuscriptTopics, lambda: FALLBACK))
+    return asyncio.run(c.complete_json(agent, "sys", {"abstract": "user"}, ManuscriptTopics, lambda: FALLBACK))
 
 
 def test_valid_json_first_try(env):
@@ -216,7 +216,7 @@ def test_ranker_reason_with_a_gendered_pronoun_is_replaced(env):
 
         class llm:
             @staticmethod
-            async def complete_json(agent, system, user, schema, fallback):
+            async def complete_json(agent, system, fields, schema, fallback, identities=()):
                 return RankerReasons(reasons={"A": "She wrote the key paper.", "B": "They wrote the key paper."}), "x"
 
     cands = {cid: Candidate(author_id=cid, name=f"Person {cid}", matched_works=[

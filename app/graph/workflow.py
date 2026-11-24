@@ -124,7 +124,9 @@ def route_after_vetting(ctx_policy):
 async def n_rank_candidates(state: dict, ctx: RunContext) -> dict:
     cands = {k: Candidate.model_validate(v) for k, v in state["candidates"].items()}
     reports = {k: ConflictReport.model_validate(v) for k, v in state["reports"].items()}
-    ranked, provider = await invitation_ranker.run(ctx, state["manuscript"], cands, reports)
+    affiliations = sorted({a["name"] for au in state.get("ms_context", {}).get("authors", [])
+                           for a in au.get("affiliations", [])})
+    ranked, provider = await invitation_ranker.run(ctx, state["manuscript"], cands, reports, affiliations)
     cats = invitation_ranker.categorize(reports)
     ctx.tracer.emit("shortlist", "invitation_ranker", provider=provider,
                     shortlist=[(r.author_id, r.name, r.score) for r in ranked],

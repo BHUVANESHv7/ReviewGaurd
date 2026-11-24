@@ -134,6 +134,7 @@ verdict shows its evidence instead.
 | `GET /api/coverage` | Journal-wide coverage from reconciled declarations: declared co-authorships/institutions, how many our data confirmed, and each blind spot (`not_found` or `check_skipped`). Runs also carry `coverage` (vetted/invited reviewers checked completely, missing checks by rule) and each candidate its own (`ran` of `applicable` checks; checks disabled by policy or not applicable are not counted against it) |
 | `PUT /api/policy[?editor=]` | Validates with the Policy model, writes `config/policy.yaml`, audits the change set |
 | `POST /api/runs/{rid}/panel` | Recompute the expertise panel: `{size, include, exclude}`; 422 when a CONFLICT reviewer is added |
+| `GET /api/runs/{rid}` | Also `llm_disclosure`: `{sent, text, fields, redacted, providers, calls, chars}`, from the audit log (no content) |
 
 Each `ConflictReport` also carries `competitor` (`true` / `false`, or `null` when the check is off or its lookup
 failed) and `competitor_papers` (title, year, DOI, similarity of each matching recent paper).
@@ -200,6 +201,53 @@ Safety rules:
 ran (skips for missing data count against it; checks disabled by policy or not applicable do not); per run, how
 many vetted and invited reviewers were checked completely; per journal (`GET /api/coverage`, Audit page), how many
 declared co-authorships and institutions our data confirmed, and every blind spot.
+
+## Manuscript confidentiality for LLM calls
+
+Manuscripts under review are unpublished and confidential, but topic extraction and ranking reasons can use an
+external LLM (Gemini or Groq). ReviewGuard makes exactly two kinds of LLM call:
+
+| Call site | What it needs | Sent under `abstract_only` |
+|---|---|---|
+| `app/agents/topic_extractor.py` (Topic Extractor) | Research field, topics, keywords, components | title, abstract, keywords |
+| `app/agents/invitation_ranker.py` (Invitation Ranker) | One-sentence reason per shortlisted reviewer | manuscript title; each reviewer's best-matching paper titles and review load, under a pseudonym |
+
+The schema-repair retry inside the LLM client resends the same input plus the validation error. Nothing else calls
+an LLM; the reply re-check creates an LLM client but never uses it.
+
+**One gateway.** Both agents hand `LLMClient.complete_json` named fields, never raw text; raw text is refused with
+a `TypeError`. The gateway (`app/privacy.py`) sends only what the policy allows:
+
+```yaml
+llm_privacy:
+  data_sharing: abstract_only   # none | abstract_only | full_text
+  redact_identities: true       # strip author names, emails, affiliations
+```
+
+- `none`: no external LLM call at all. The deterministic offline fallback runs, and the run completes as usual.
+- `abstract_only` (default): title, abstract and keywords (plus, for ranking reasons, the reviewers' public
+  publication facts). Any other field an agent offers is withheld.
+- `full_text`: everything the agent uses. The database holds no body text yet, so today this is the same input,
+  without the filter.
+- `redact_identities`: manuscript author names (and family names, for "Okafor et al."), emails, email domains,
+  ORCIDs and affiliations, plus any email address, are replaced by `[redacted]`. Reviewer names in the ranking
+  request go out as "Reviewer 1", "Reviewer 2"... and are put back into the reasons afterwards.
+- **Audit without content.** Each call to a provider writes `llm_data_sent` with the provider, model, endpoint
+  host, policy level, field names, fields withheld, character count, attempts and success. Never the text. With
+  `none`, each skipped call writes `llm_not_sent`.
+- **On screen.** The pipeline and shortlist screens show one line, e.g. "Sent to LLM: title + abstract + keywords
+  + candidate papers (redacted) → Groq", or "No data sent (offline mode)".
+
+**Keeping everything on your machine.** Point the OpenAI-compatible provider at a self-hosted model, so no
+manuscript text leaves the machine. Leave `GEMINI_API_KEY` empty, and in `.env`:
+
+```bash
+OPENAI_API_KEY=local                              # any non-empty value; Ollama and vLLM ignore it
+RG_OPENAI_BASE_URL=http://localhost:11434/v1      # Ollama (vLLM: http://localhost:8000/v1)
+RG_OPENAI_MODEL=llama3.1
+```
+
+The screen then says "→ OpenAI-compatible at localhost".
 
 ## Possible-competitor warning
 
