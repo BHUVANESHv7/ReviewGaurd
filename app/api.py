@@ -36,7 +36,7 @@ from app.expertise import panel as panel_optimizer
 from app.mcp_client import ToolError, Toolbox
 from app.observability import Tracer
 from app.schemas import (
-    ApproveRequest, CreateManuscript, DeclarationSubmit, DemoSwitch, DevClock, DevResponse, InvitationAnswer,
+    ApproveRequest, ClarificationAnswer, CreateManuscript, DeclarationSubmit, DemoSwitch, DevClock, DevResponse, InvitationAnswer,
     InvitationResponseResult, LoginRequest, NoticeAction, PanelRequest, Policy, RecordResponse, StartRun,
 )
 
@@ -397,6 +397,21 @@ async def reviewer_declare(request: Request):
 
 
 @handle
+async def reviewer_clarify(request: Request):
+    """The reviewer answers a clarification request about their own declaration."""
+    body = await _body(request, ClarificationAnswer)
+    store = request.app.state.store
+    async with portal.toolbox(store, get_settings()) as tb:
+        user, inv = await _my_invitation(request, tb)
+    try:
+        res = checks.respond(store, user, inv, body.event_id, body.response, body.explanation)
+    except decl.DeclarationError as e:
+        raise _decl_error(e)
+    p = decl.run_policy(store, inv.run_id, get_settings())
+    return JSONResponse({**res, "declaration": checks.standing(store, inv, p)}, status_code=201)
+
+
+@handle
 async def reviewer_manuscript(request: Request):
     """The full manuscript, only once the reviewer's declaration is cleared. Double-blind: without authors."""
     store = request.app.state.store
@@ -652,6 +667,7 @@ routes = [
     Route("/api/reviewer/invitations/{iid}/respond", reviewer_respond, methods=["POST"]),
     Route("/api/reviewer/invitations/{iid}/declaration", reviewer_declare, methods=["POST"]),
     Route("/api/reviewer/invitations/{iid}/manuscript", reviewer_manuscript, methods=["GET"]),
+    Route("/api/reviewer/invitations/{iid}/clarification", reviewer_clarify, methods=["POST"]),
     Route("/api/manuscripts", list_manuscripts, methods=["GET"]),
     Route("/api/manuscripts", create_manuscript, methods=["POST"]),
     Route("/api/manuscripts/{mid}", get_manuscript),

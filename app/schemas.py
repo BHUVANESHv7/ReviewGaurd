@@ -462,6 +462,13 @@ class DeclarationSubmit(BaseModel):
     free_text: str = Field("", max_length=3000)
 
 
+class ClarificationAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    event_id: int
+    response: Literal["wrong_identity", "incorrect_record", "should_not_count", "confirmed", "other"]
+    explanation: str = Field(..., min_length=3, max_length=2000)
+
+
 class LoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     username: str = Field(..., min_length=1, max_length=120)

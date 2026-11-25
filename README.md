@@ -160,6 +160,7 @@ verdict shows its evidence instead.
 | `GET /api/reviewer/invitations[/{iid}]` | Reviewer only: their own invitations (title, abstract, keywords, status; never the authors) |
 | `POST /api/reviewer/invitations/{iid}/respond` | Reviewer: `{response: accepted \| declined}` for their own invitation (first answer wins) |
 | `POST /api/reviewer/invitations/{iid}/declaration` | Reviewer: `{answers: [{question_id, answer, details}], free_text}`; a new permanent version each time |
+| `POST /api/reviewer/invitations/{iid}/clarification` | Reviewer: `{event_id, response, explanation}` answers an open request about their own declaration |
 | `GET /api/reviewer/invitations/{iid}/manuscript` | Reviewer: the full manuscript once the declaration is cleared (403 before); no authors when double-blind |
 | `POST /api/runs/{rid}/panel` | Recompute the expertise panel: `{size, include, exclude}`; 422 when a CONFLICT reviewer is added |
 | `GET /api/runs/{rid}/followups` | Invitation statuses (`SENT` / `ACCEPTED` / `DECLINED` / `NO_RESPONSE`) and follow-up notices, as of the last check |
@@ -281,6 +282,14 @@ evidence source (MCP tool and record) and the policy rule.
   check (`case_on_unverified`). An UNVERIFIED on a question no data can check is the reviewer's attestation: it is
   listed, but never counted as a match.
 - While a case is open the reviewer can't get the full manuscript and isn't counted as a confirmed reviewer.
+
+**Clarification.** For each DISCREPANCY the reviewer gets a neutral request: "Our records show a co-authored
+paper from 2025 ("title", DOI ...). Could you please confirm?" (never "investigation", "violation" or "fraud"; many
+differences are data errors). They answer with one of: wrong identity (that's not me), incorrect or outdated
+record, the relationship exists but should not count under the policy, relationship confirmed, other, plus a
+short explanation. Answers are permanent and go to the editor's queue. In a **double-blind** journal nothing is
+sent automatically, since a paper title or DOI would point to the authors; the editor decides what, if anything,
+to ask.
 
 ## Invitation follow-up (48-hour rule)
 

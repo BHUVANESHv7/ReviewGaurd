@@ -9,7 +9,7 @@ import json
 import time
 
 from app.db import Store
-from app.declaration_service import _id, versions
+from app.declaration_service import DeclarationError, _id, versions
 from app.schemas import Policy
 
 
@@ -252,10 +252,53 @@ def standing(store: Store, inv, p: Policy) -> dict:
         status = "received"
     else:
         status = "cleared"
-    st.update(status=status, manuscript_access=status == "cleared")
+    st.update(status=status, manuscript_access=status == "cleared",
+              clarifications=reviewer_clarifications(store, inv.invitation_id), response_options=RESPONSE_OPTIONS)
     return st
 
 
 def confirmed_reviewer(store: Store, inv, p: Policy) -> bool:
     """Counted as a confirmed reviewer: accepted and the declaration step is cleared (no open or negative case)."""
     return inv.status == "accepted" and standing(store, inv, p)["status"] == "cleared"
+
+
+
+# ------------------------------------------------------- clarification (reviewer side, phase 4) --
+def reviewer_clarifications(store: Store, invitation_id: str) -> list[dict]:
+    """The clarification requests addressed to the reviewer, and their own answers. Only the neutral message
+    text: no evidence beyond it, no editor notes, nothing about other candidates."""
+    out = []
+    for c in cases_for(store, invitation_id):
+        evs = events(store, c["id"])
+        answers = {e["payload"]["request_event_id"]: e for e in evs if e["kind"] == "clarification_response"}
+        for e in evs:
+            if e["kind"] != "clarification_requested":
+                continue
+            a = answers.get(e["id"])
+            out.append({"event_id": e["id"], "message": e["payload"]["message"], "asked_at": e["created_at"],
+                        "answered": a is not None,
+                        "answer_label": RESPONSE_LABEL.get(a["payload"]["response"], "") if a else "",
+                        "explanation": a["payload"]["explanation"] if a else ""})
+    return out
+
+
+def respond(store: Store, user: dict, inv, request_event_id: int, response: str, explanation: str,
+            now: float | None = None) -> dict:
+    """The reviewer answers one open request about their own invitation. Stored permanently; the case then waits
+    for the editor once nothing else is pending. Reviewers never change a status themselves."""
+    now = now or time.time()
+    if response not in RESPONSE_LABEL:
+        raise DeclarationError("choose one of the listed responses", 422)
+    if len(explanation.strip()) < 3:
+        raise DeclarationError("please add a short explanation", 422)
+    for c in cases_for(store, inv.invitation_id):
+        if request_event_id in c["pending_requests"]:
+            if not c["open"]:
+                raise DeclarationError("this case is closed", 409)
+            eid = add_event(store, c["id"], "clarification_response", user,
+                            {"request_event_id": request_event_id, "response": response,
+                             "explanation": explanation.strip()}, now)
+            store.audit(user["name"], "clarification_response", {"case_id": c["id"], "request_event_id": request_event_id,
+                                                                  "response": response})
+            return {"case_id": c["id"], "event_id": eid}
+    raise DeclarationError("no open request with that id for this invitation", 404)
