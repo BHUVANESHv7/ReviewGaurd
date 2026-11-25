@@ -84,7 +84,7 @@ export async function render(ctx) {
     const end = TERMINAL.has(view.status) ? view.updated_at : Date.now() / 1000;
     mount($("lv-status"), html`${statusPill(view.status)}
       <span class="mono body-sm muted" aria-label="Elapsed time">${fmtMs(Math.max(0, (end - view.created_at) * 1000))} elapsed</span>
-      ${view.llm_disclosure ? html`<span class="body-sm muted llm-line" title="Manuscript data shared with an external LLM in this run (policy llm_privacy)">${icon("lock")} ${view.llm_disclosure.text}</span>` : ""}`);
+      ${view.llm_disclosure ? html`<span class="body-sm muted llm-line" title="Manuscript data shared with an external LLM in this run (policy llm_privacy)">${icon("lock")} ${view.ai_consent && view.ai_consent !== "granted" ? `Author consent: ${view.ai_consent === "refused" ? "refused" : "not given"}. Running offline.` : view.llm_disclosure.text}</span>` : ""}`);
   }
 
   function drawBanners() {

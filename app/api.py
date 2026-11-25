@@ -30,13 +30,13 @@ from app.db import Store
 from app import reconciliation
 from app.jobs import JobManager, RunError, run_view
 from app.observability import run_report, setup_logging
-from app import auth, declaration_checks as checks, declaration_service as decl, followups, portal
+from app import auth, consent, declaration_checks as checks, declaration_service as decl, followups, portal
 from app.clock import Clock, DemoModeOff
 from app.expertise import panel as panel_optimizer
 from app.mcp_client import ToolError, Toolbox
 from app.observability import Tracer
 from app.schemas import (
-    ApproveRequest, CaseAction, ClarificationAnswer, CreateManuscript, DeclarationSubmit, DemoSwitch, DevClock, DevResponse, InvitationAnswer,
+    ApproveRequest, CaseAction, ClarificationAnswer, ConsentUpdate, CreateManuscript, DeclarationSubmit, DemoSwitch, DevClock, DevResponse, InvitationAnswer,
     InvitationResponseResult, LoginRequest, NoticeAction, PanelRequest, Policy, RecordResponse, StartRun,
 )
 
@@ -157,10 +157,25 @@ async def list_manuscripts(request: Request):
 @handle
 async def get_manuscript(request: Request):
     from app.graph.workflow import load_manuscript_row
+    store = request.app.state.store
     try:
-        return JSONResponse(load_manuscript_row(request.app.state.store, request.path_params["mid"]))
+        m = load_manuscript_row(store, request.path_params["mid"])
     except KeyError as e:
         raise RunError(str(e).strip("'"), 404)
+    return JSONResponse({**m, "ai_consent": consent.current(store, m["id"]),
+                         "ai_consent_history": consent.history(store, m["id"])})
+
+
+@handle
+async def manuscript_consent(request: Request):
+    """The editor records the author's consent (or its withdrawal: refused, with a note). Future LLM calls only;
+    the history and past audit entries stay."""
+    body = await _body(request, ConsentUpdate)
+    store = request.app.state.store
+    mid = request.path_params["mid"]
+    if not store.one("SELECT 1 FROM manuscripts WHERE id=?", (mid,)):
+        raise RunError(f"manuscript {mid} not found", 404)
+    return JSONResponse(consent.record(store, mid, body.ai_consent, _actor(request), body.note))
 
 
 @handle
@@ -175,7 +190,8 @@ async def create_manuscript(request: Request):
                    json.dumps([s.model_dump() for s in m.suggested_reviewers]), "submitted", time.time()))
     for pos, a in enumerate(m.authors):
         store.execute("INSERT INTO manuscript_authors VALUES (?,?,?,?,?)", (mid, pos, a.name, a.email, a.orcid))
-    return JSONResponse({"id": mid}, status_code=201)
+    consent.record(store, mid, m.ai_consent, _actor(request), "recorded with the submission")
+    return JSONResponse({"id": mid, "ai_consent": m.ai_consent}, status_code=201)
 
 
 @handle
@@ -707,6 +723,7 @@ routes = [
     Route("/api/manuscripts", list_manuscripts, methods=["GET"]),
     Route("/api/manuscripts", create_manuscript, methods=["POST"]),
     Route("/api/manuscripts/{mid}", get_manuscript),
+    Route("/api/manuscripts/{mid}/consent", manuscript_consent, methods=["POST"]),
     Route("/api/policy", get_policy, methods=["GET"]), Route("/api/policy", put_policy, methods=["PUT"]),
     Route("/api/audit", audit_log), Route("/api/coverage", coverage),
     Route("/api/runs", list_runs, methods=["GET"]), Route("/api/runs", start_run, methods=["POST"]),

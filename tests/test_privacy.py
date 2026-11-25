@@ -7,6 +7,7 @@ import sqlite3
 
 import pytest
 
+from app import consent
 from app.config import get_settings
 from app.db import Store
 from app.jobs import JobManager, run_view
@@ -91,8 +92,10 @@ def _seed_identities(ms_id="MS-001"):
     return name, email
 
 
-def run(env, overrides=None, rec=None):
+def run(env, overrides=None, rec=None, ai_consent="granted"):
     store = Store(get_settings().db_path)
+    if ai_consent != "not_asked":  # these tests are about what is sent once the author agreed (see test_consent.py)
+        consent.record(store, "MS-001", ai_consent, "test")
     rec = rec or Recorder()
     jm = JobManager(store, providers=[rec])
     rid = jm.create_run("MS-001", overrides or {})

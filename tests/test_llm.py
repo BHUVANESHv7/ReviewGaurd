@@ -32,7 +32,7 @@ class Scripted(Provider):
 def client(env, *providers):
     store = Store(get_settings().db_path)
     tr = Tracer(store, "llm-test")
-    return LLMClient(tr, list(providers)), store
+    return LLMClient(tr, list(providers), consent="granted"), store  # client mechanics; consent: test_consent.py
 
 
 def run(c, agent="topic_extractor"):

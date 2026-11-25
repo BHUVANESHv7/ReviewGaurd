@@ -15,7 +15,7 @@ import uuid
 from app.agents.base import RunContext
 from app.config import Settings, get_settings
 from app.conflict.coverage import run_coverage
-from app import privacy
+from app import consent, privacy
 from app.conflict.policy import load_policy
 from app.db import Store
 from app.graph.engine import Runner
@@ -86,7 +86,8 @@ class JobManager:
                 async with Toolbox(tracer, self.settings, servers=self.servers, env=self.server_env,
                                    concurrency=policy.vetting_concurrency) as tb:
                     ctx = RunContext(run_id=run_id, store=self.store, tracer=tracer, toolbox=tb,
-                                     llm=LLMClient(tracer, self.providers, self.settings, policy.llm_privacy),
+                                     llm=LLMClient(tracer, self.providers, self.settings, policy.llm_privacy,
+                                                   consent=lambda: consent.current(self.store, row["manuscript_id"])),
                                      policy=policy,
                                      settings=self.settings)
                     runner = Runner(build_graph(policy), self.store, tracer, self.settings.max_steps,
@@ -237,6 +238,7 @@ def run_view(store: Store, run_id: str) -> dict:
         "ranker_provider": state.get("ranker_provider"),
         "expertise_coverage": state.get("expertise_coverage"),
         "llm_disclosure": llm_disclosure(store, run_id),
+        "ai_consent": consent.current(store, row["manuscript_id"]),
         "created_at": row["created_at"], "updated_at": row["updated_at"],
         "progress": run_progress(store, run_id, row["status"], row["next_node"], state),
         "coverage": run_coverage(state.get("reports", {}), [i["reviewer_id"] for i in state.get("invitations", [])]),

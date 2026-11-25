@@ -246,7 +246,7 @@ export async function render(ctx) {
       <div class="eyebrow"><span class="chip v-NAVY">${icon("shield")}Shortlist vetting</span>${statusPill(view.status)}</div>
       <div class="row"><span class="chip chip-id">${view.manuscript_id}</span><span class="label-sm">${rid}</span></div>
       <h1 class="t-xl">${ms?.title || view.manuscript_id}</h1>
-      ${view.llm_disclosure ? html`<p class="body-sm muted llm-line" title="Manuscript data shared with an external LLM in this run (policy llm_privacy)">${icon("lock")} ${view.llm_disclosure.text}</p>` : ""}
+      ${view.llm_disclosure ? html`<p class="body-sm muted llm-line" title="Manuscript data shared with an external LLM in this run (policy llm_privacy)">${icon("lock")} ${view.ai_consent && view.ai_consent !== "granted" ? `Author consent: ${view.ai_consent === "refused" ? "refused" : "not given"}. Running offline.` : view.llm_disclosure.text}</p>` : ""}
     </header>
     <div class="grid-12">
       <aside class="col-4 stack sticky-col" aria-label="Run summary">

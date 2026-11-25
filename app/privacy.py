@@ -93,6 +93,11 @@ def disclosure(entries: list[dict]) -> dict:
     """One line for the run screen from the run's llm_data_sent / llm_not_sent audit entries (no content)."""
     sent = [e for e in entries if e.get("action") == "llm_data_sent"]
     if not sent:
+        consent = next((e["ai_consent"] for e in entries if e.get("action") == "llm_not_sent" and e.get("ai_consent")),
+                       None)
+        if consent:
+            return {"sent": False, "text": f"Author consent: {'refused' if consent == 'refused' else 'not given'}. "
+                                           f"Running offline."}
         withheld = any(e.get("action") == "llm_not_sent" for e in entries)
         return {"sent": False, "text": "No data sent (data sharing: none)" if withheld
                 else "No data sent (offline mode)"}

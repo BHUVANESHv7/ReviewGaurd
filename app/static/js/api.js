@@ -39,6 +39,7 @@ export const api = {
   manuscripts: () => request("GET", "/api/manuscripts"),
   manuscript: (id) => request("GET", `/api/manuscripts/${enc(id)}`),
   createManuscript: (body) => request("POST", "/api/manuscripts", body),
+  setConsent: (mid, ai_consent, note) => request("POST", `/api/manuscripts/${enc(mid)}/consent`, { ai_consent, note }),
   policy: () => request("GET", "/api/policy"),
   savePolicy: (body, editor) => request("PUT", `/api/policy${editor ? `?editor=${enc(editor)}` : ""}`, body),
   runs: (manuscriptId) => request("GET", `/api/runs${manuscriptId ? `?manuscript_id=${enc(manuscriptId)}` : ""}`),

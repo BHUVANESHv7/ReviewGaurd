@@ -165,6 +165,7 @@ verdict shows its evidence instead.
 | `GET /api/declarations/cases/{cid}` | Editor: the case with every declaration version, results and evidence, events, verdict, correction notes |
 | `POST /api/declarations/cases/{cid}/actions` | Editor: `{action, reason, message?, correction?}`; actions `dismiss`, `request_clarification`, `confirm_conflict`, `mark_unresolved`, `escalate` |
 | `GET /api/reviewer/invitations/{iid}/manuscript` | Reviewer: the full manuscript once the declaration is cleared (403 before); no authors when double-blind |
+| `POST /api/manuscripts/{mid}/consent` | Editor: `{ai_consent: granted \| refused \| not_asked, note}` records the author's decision (or a withdrawal); `GET /api/manuscripts/{mid}` returns `ai_consent` and its history |
 | `POST /api/runs/{rid}/panel` | Recompute the expertise panel: `{size, include, exclude}`; 422 when a CONFLICT reviewer is added |
 | `GET /api/runs/{rid}/followups` | Invitation statuses (`SENT` / `ACCEPTED` / `DECLINED` / `NO_RESPONSE`) and follow-up notices, as of the last check |
 | `POST /api/runs/{rid}/followups/check` | "Check now": derive each invitation's status with the app clock and create notices for declines and overdue invitations |
@@ -423,6 +424,20 @@ llm_privacy:
   `none`, each skipped call writes `llm_not_sent`.
 - **On screen.** The pipeline and shortlist screens show one line, e.g. "Sent to LLM: title + abstract + keywords
   + candidate papers (redacted) → Groq", or "No data sent (offline mode)".
+
+**Author consent comes first** (`app/consent.py`). Each manuscript has an `ai_consent` of `granted`, `refused` or
+`not_asked` (the default). The author role has no screens yet, so the editor records it on the New manuscript
+form ("Author consent obtained": *I allow ReviewGuard to send this manuscript's title and abstract (with author
+names removed) to an external AI service to identify research topics. Without consent, ReviewGuard works
+offline.*) or later on the manuscript page.
+
+Consent is checked by the same gateway at every call, after `llm_privacy`. Without `granted` no external call is
+made and the offline fallback runs. Consent only narrows the journal's setting: with `data_sharing: none`, a
+granted consent still sends nothing. The run screens say "Author consent: not given. Running offline."
+
+Consent is stored as an append-only history. A withdrawal is recorded as `refused` with a note and applies to
+future calls only; earlier entries and audit records stay. Every change is audited (`ai_consent_recorded`, from,
+to, who), and every blocked send is too (`llm_not_sent` with `ai_consent`).
 
 **Keeping everything on your machine.** Point the OpenAI-compatible provider at a self-hosted model, so no
 manuscript text leaves the machine. Leave `GEMINI_API_KEY` empty, and in `.env`:

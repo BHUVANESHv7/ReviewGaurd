@@ -183,6 +183,18 @@ CREATE TRIGGER IF NOT EXISTS data_corrections_no_update BEFORE UPDATE ON data_co
 CREATE TRIGGER IF NOT EXISTS data_corrections_no_delete BEFORE DELETE ON data_corrections
     BEGIN SELECT RAISE(ABORT, 'correction notes are permanent'); END;
 
+-- Author consent for external LLM use (app/consent.py): append-only; the latest row is the current value
+CREATE TABLE IF NOT EXISTS manuscript_consent (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, manuscript_id TEXT NOT NULL,
+    value TEXT NOT NULL CHECK (value IN ('granted', 'refused', 'not_asked')),
+    recorded_by TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', recorded_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_consent_ms ON manuscript_consent(manuscript_id);
+CREATE TRIGGER IF NOT EXISTS consent_no_update BEFORE UPDATE ON manuscript_consent
+    BEGIN SELECT RAISE(ABORT, 'consent history is permanent: record a new value'); END;
+CREATE TRIGGER IF NOT EXISTS consent_no_delete BEFORE DELETE ON manuscript_consent
+    BEGIN SELECT RAISE(ABORT, 'consent history is permanent'); END;
+
 CREATE TABLE IF NOT EXISTS runs (
     id TEXT PRIMARY KEY, manuscript_id TEXT NOT NULL, status TEXT NOT NULL,
     policy TEXT NOT NULL, next_node TEXT, state TEXT, error TEXT,

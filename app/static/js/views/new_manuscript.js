@@ -44,6 +44,7 @@ export async function render(ctx) {
       keywords: get("keywords").split(",").map((k) => k.trim()).filter(Boolean),
       submitted_year: Number(get("submitted_year")) || YEAR,
       authors, suggested_reviewers: sugg,
+      ai_consent: main.querySelector("#ai-consent")?.checked ? "granted" : "not_asked",
     };
   }
 
@@ -90,6 +91,12 @@ export async function render(ctx) {
           : html`<p class="muted">None added.</p>`}</div>
         <div data-err="suggested_reviewers"></div>
       </section>
+      <section class="card pad-lg stack-sm" aria-labelledby="h-consent">
+        <h2 id="h-consent" class="section-title">${icon("lock")}AI use</h2>
+        <label class="check"><input type="checkbox" id="ai-consent" ${state.ai_consent ? "checked" : ""}>
+          <span><strong>Author consent obtained</strong><br><span class="body-sm">I allow ReviewGuard to send this manuscript's title and abstract (with author names removed) to an external AI service to identify research topics. Without consent, ReviewGuard works offline.</span></span></label>
+        <p class="help">Leave it unticked unless the author agreed. The journal's own data-sharing policy still applies.</p>
+      </section>
       <div class="row-between">
         <a class="btn" href="#/queue">Cancel</a>
         <button class="btn btn-primary btn-lg" type="submit">${icon("check")}Create manuscript</button>
@@ -102,6 +109,7 @@ export async function render(ctx) {
     const v = readForm(form);
     state.authors = v.authors;
     state.suggested_reviewers = v.suggested_reviewers;
+    state.ai_consent = v.ai_consent === "granted";
     return v;
   }
 

@@ -19,6 +19,7 @@ import asyncio
 import json
 import time
 
+from app import consent
 from app.agents import candidate_finder, conflict_checker
 from app.agents.base import RunContext
 from app.conflict.reconcile import reconcile
@@ -101,7 +102,8 @@ async def reconcile_run(store: Store, settings, run_id: str, *, providers=None, 
             if not accepted:
                 return view(store, run_id)
             ctx = RunContext(run_id=run_id, store=store, tracer=tracer, toolbox=tb,
-                             llm=LLMClient(tracer, providers, settings, policy.llm_privacy), policy=policy,
+                             llm=LLMClient(tracer, providers, settings, policy.llm_privacy, consent=lambda: consent.current(
+                                 store, row["manuscript_id"])), policy=policy,
                              settings=settings)
             warnings: list[str] = []
             try:  # manuscript authors on current data too (new co-authors, moves)

@@ -45,6 +45,17 @@ export async function render(ctx) {
           </div></li>`)}
         </ul>
       </section>
+      <section class="card pad-lg stack-sm" aria-labelledby="h-consent">
+        <h2 id="h-consent" class="section-title">${icon("lock")}Author consent for AI use</h2>
+        <p><span class="chip ${ms.ai_consent === "granted" ? "v-CLEAR" : ms.ai_consent === "refused" ? "v-CONFLICT" : "v-UNVERIFIED"}">${{ granted: "Given", refused: "Refused", not_asked: "Not asked" }[ms.ai_consent]}</span>
+          ${ms.ai_consent === "granted" ? "Title and abstract (author names removed) may be sent to an external AI service, within the journal's data-sharing policy."
+            : "Nothing is sent to an external AI service: ReviewGuard works offline for this manuscript."}</p>
+        <div class="row">${ms.ai_consent !== "granted" ? html`<button class="btn" type="button" data-consent="granted">Record consent given</button>` : ""}
+          ${ms.ai_consent === "granted" ? html`<button class="btn" type="button" data-consent="refused" data-note="withdrawn by the author">Record withdrawal</button>`
+            : ms.ai_consent === "not_asked" ? html`<button class="btn" type="button" data-consent="refused" data-note="refused by the author">Record refusal</button>` : ""}</div>
+        ${ms.ai_consent_history?.length ? html`<details><summary class="body-sm">History</summary><ul class="plain">${ms.ai_consent_history.map((h) => html`<li class="body-sm">${h.value} · ${h.recorded_by}${h.note ? ` · ${h.note}` : ""}</li>`)}</ul></details>` : ""}
+        <p class="help">A change applies to future AI calls only; earlier records stay in the audit log.</p>
+      </section>
       <section class="card pad-lg stack-sm" aria-labelledby="h-sr">
         <h2 id="h-sr" class="section-title">${icon("user")}Author-suggested reviewers (${ms.suggested_reviewers.length})</h2>
         ${ms.suggested_reviewers.length ? html`<ul class="stack-sm" style="list-style:none">
@@ -102,6 +113,13 @@ export async function render(ctx) {
     </div>
   </div>`);
 
+  main.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-consent]");
+    if (!b) return;
+    b.disabled = true;
+    try { await api.setConsent(ms.id, b.dataset.consent, b.dataset.note || ""); ctx.rerender(); }
+    catch (err) { b.disabled = false; alert(err.message); } // eslint-disable-line no-alert
+  });
   const form = main.querySelector("#start-form");
   form.addEventListener("change", () => {
     main.querySelector("#custom-wrap").hidden = form.window.value !== "custom";

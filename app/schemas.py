@@ -409,6 +409,15 @@ class CreateManuscript(BaseModel):
     submitted_year: int = Field(2026, ge=1990, le=2100)
     authors: list[ManuscriptAuthorIn] = Field(..., min_length=1, max_length=50)
     suggested_reviewers: list[SuggestedReviewerIn] = Field(default_factory=list, max_length=10)
+    # "Author consent obtained" on the New manuscript form (no author role screens yet)
+    ai_consent: Literal["granted", "refused", "not_asked"] = "not_asked"
+
+
+class ConsentUpdate(BaseModel):
+    """The editor records the author's consent decision (a withdrawal is "refused" with a note)."""
+    model_config = ConfigDict(extra="forbid")
+    ai_consent: Literal["granted", "refused", "not_asked"]
+    note: str = Field("", max_length=1000)
 
 
 class StartRun(BaseModel):

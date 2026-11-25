@@ -255,11 +255,14 @@ class LLMClient:
     is audited (provider, model, policy level, field names, character count; never the content)."""
 
     def __init__(self, tracer: Tracer, providers: list[Provider] | None = None, settings: Settings | None = None,
-                 privacy: LlmPrivacy | None = None):
+                 privacy: LlmPrivacy | None = None, consent: Callable[[], str] | str = "not_asked"):
         self.settings = settings or get_settings()
         self.tracer = tracer
         self.providers = default_providers(self.settings) if providers is None else providers
         self.privacy = privacy or LlmPrivacy()
+        # Author consent (app/consent.py), read at every call so a withdrawal applies to the next call.
+        # The safe default: without "granted" nothing goes to an external LLM.
+        self.consent = consent if callable(consent) else (lambda: consent)
 
     def _audit(self, action: str, **details) -> None:
         self.tracer.store.audit("system", action, {"run_id": self.tracer.run_id, **details})
@@ -276,6 +279,13 @@ class LLMClient:
             self._audit("llm_not_sent", agent=agent, data_sharing="none",
                         reason="policy llm_privacy.data_sharing is none: offline fallback used")
             self.tracer.emit("llm_skipped", agent, reason="data_sharing: none")
+            return await self._fallback(agent, system, "", fallback, report=False)
+        consent = self.consent()
+        if consent != "granted" and self.providers:
+            # Consent can only narrow llm_privacy, never widen it: checked after the policy, before any send.
+            self._audit("llm_not_sent", agent=agent, data_sharing=shared.level, ai_consent=consent,
+                        reason=f"author consent: {consent}: offline fallback used")
+            self.tracer.emit("llm_skipped", agent, reason=f"author consent: {consent}")
             return await self._fallback(agent, system, "", fallback, report=False)
         user = shared.text
         schema_hint = json.dumps(schema.model_json_schema())[:3000]
