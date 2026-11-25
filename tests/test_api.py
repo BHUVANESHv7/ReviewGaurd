@@ -13,7 +13,8 @@ from tests.conftest import ROOT
 
 
 @pytest.fixture
-def server(env):
+def server(env, monkeypatch):
+    """A live server; module-level requests.get/post/put go through a session signed in as the test editor."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -27,6 +28,10 @@ def server(env):
             break
         except requests.ConnectionError:
             time.sleep(0.2)
+    from tests.conftest import login_session
+    s = login_session(base)
+    for verb in ("get", "post", "put", "delete"):
+        monkeypatch.setattr(requests, verb, getattr(s, verb))
     yield base
     proc.terminate()
     proc.wait(10)

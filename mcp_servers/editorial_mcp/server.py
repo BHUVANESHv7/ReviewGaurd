@@ -31,8 +31,8 @@ from app.db import connect  # noqa: E402
 from pydantic import ValidationError  # noqa: E402
 
 from app.schemas import (  # noqa: E402
-    AwaitingReply, Declaration, InvitationResponseResult, InvitationResult, ReviewerLoad, ReviewerResponse,
-    ReviewerResponses,
+    AwaitingReply, Declaration, InvitationResponseResult, InvitationResult, ReviewerInvitations, ReviewerLoad,
+    ReviewerResponse, ReviewerResponses,
 )
 from mcp_servers.faults import inject  # noqa: E402
 
@@ -170,6 +170,27 @@ def record_reviewer_response(invitation_id: str, accepted: bool, declaration: di
             raise
         conn.commit()
         return res
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def list_reviewer_invitations(reviewer_id: str) -> ReviewerInvitations:
+    """One reviewer's own invitations with each manuscript's title, abstract and keywords (never its authors),
+    newest first. For the reviewer portal."""
+    inject("list_reviewer_invitations")
+    conn = _db()
+    try:
+        rows = conn.execute("""
+            SELECT i.id, i.manuscript_id, i.run_id, i.status, i.created_at, m.title, m.abstract, m.keywords,
+                   m.submitted_year
+            FROM invitations i JOIN manuscripts m ON m.id = i.manuscript_id
+            WHERE i.reviewer_id = ? ORDER BY i.created_at DESC, i.id
+        """, (reviewer_id,)).fetchall()
+        return ReviewerInvitations(reviewer_id=reviewer_id, invitations=[{
+            "invitation_id": r["id"], "manuscript_id": r["manuscript_id"], "run_id": r["run_id"] or None,
+            "status": r["status"], "sent_at": r["created_at"], "title": r["title"], "abstract": r["abstract"],
+            "keywords": json.loads(r["keywords"] or "[]"), "submitted_year": r["submitted_year"]} for r in rows])
     finally:
         conn.close()
 

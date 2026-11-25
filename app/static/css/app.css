@@ -638,3 +638,31 @@ td.heat.medium .heat-cell { background: var(--heat-mid); color: var(--heat-mid-i
 td.heat.low .heat-cell { color: var(--slate); }
 td.heat.excluded .heat-cell, table.heatmap th.excluded { opacity: .55; }
 td.heat.excluded .heat-cell { background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgba(194, 51, 56, .08) 6px 8px); }
+
+/* ------------------------------------------------------------- roles and sign-in --- */
+/* Navigation per role (the server enforces the same rule on every API call). */
+body[data-role="editor"] [data-role-only="reviewer"], body[data-role="reviewer"] [data-role-only="editor"],
+body:not([data-role]) [data-role-only], body[data-role=""] [data-role-only] { display: none !important; }
+body.signed-out .sidebar, body.signed-out .topbar, body.signed-out .tabbar { display: none !important; }
+body.signed-out main { margin-left: 0; max-width: none; }
+.login-wrap { min-height: 80vh; display: grid; place-items: center; padding: 16px; }
+.login-card { width: min(420px, 100%); }
+.side-user { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: var(--r-md); background: rgba(255,255,255,.06); }
+.side-user .who { display: flex; flex-direction: column; color: #fff; overflow-wrap: anywhere; }
+.side-user .who .label-sm { color: #9fb0c8; }
+.side-user .btn { color: #fff; border-color: rgba(255,255,255,.35); align-self: flex-start; }
+.side-user .demo-switch { display: flex; flex-direction: column; gap: 4px; }
+.side-user .demo-switch .label-sm { color: #9fb0c8; }
+.side-user .select { font-size: 12px; padding: 4px 6px; min-height: 30px; }
+.topbar-user { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.topbar-user .who { display: flex; flex-direction: column; line-height: 1.1; min-width: 0; }
+.topbar-user .who strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 120px; }
+.topbar-user .demo-switch .label-sm { display: none; }
+.topbar-user .select { font-size: 12px; padding: 2px 4px; min-height: 30px; max-width: 110px; }
+.plain-list { list-style: none; padding: 0; margin: 0; }
+@media (max-width: 1024px) {
+  .side-user .who, .side-user .demo-switch .label-sm { display: none; }
+  .side-user { padding: 6px; align-items: center; }
+  .side-user .select { max-width: 60px; }
+  .side-user .btn { font-size: 9px; padding: 4px; width: 60px; white-space: normal; line-height: 11px; align-self: center; }
+}

@@ -141,7 +141,7 @@ def test_audit_api_lists_overrides_with_justifications(http):
     wait(http, rid, ("completed", "completed_with_errors", "failed"))
     audit = requests.get(http + "/api/audit?limit=5").json()
     appr = next(a for a in audit if a["action"] == "approved")
-    assert appr["actor"] == "Auditor" and appr["details"]["run_id"] == rid
+    assert appr["actor"] == "Test Editor" and appr["details"]["run_id"] == rid  # the signed-in editor
     assert sorted(appr["details"]["override_ids"]) == sorted(flags)
     assert appr["details"]["justifications"] == why and appr["details"]["note"] == "audit test"
 
@@ -188,7 +188,8 @@ def test_http_override_requires_justification(http):
     wait(http, rid, ("completed", "completed_with_errors", "failed"))
     audit = requests.get(http + "/api/audit?limit=10").json()
     appr = next(a for a in audit if a["action"] == "approved")
-    assert appr["actor"] == "Ed" and appr["details"]["justifications"][flag].startswith("Shared institution")
+    # the audit actor is the signed-in editor, not the name typed into the request
+    assert appr["actor"] == "Test Editor" and appr["details"]["justifications"][flag].startswith("Shared institution")
     assert any(a["action"] == "invitations_sent" for a in audit)
 
 
@@ -226,7 +227,7 @@ def test_http_policy_put_validates_writes_and_audits(http, policy_copy):
     assert yaml.safe_load(policy_copy.read_text())["coauthor_window_years"] == 5
     assert requests.get(http + "/api/policy").json()["coauthor_window_years"] == 5
     audit = requests.get(http + "/api/audit").json()
-    assert audit[0]["action"] == "policy_updated" and audit[0]["actor"] == "Chief"
+    assert audit[0]["action"] == "policy_updated" and audit[0]["actor"] == "Test Editor"  # not ?editor=
     assert requests.get(http + "/api/audit?limit=abc").status_code == 400
 
 

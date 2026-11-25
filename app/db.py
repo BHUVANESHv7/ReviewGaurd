@@ -121,6 +121,18 @@ CREATE TABLE IF NOT EXISTS followup_snapshots (run_id TEXT PRIMARY KEY, checked_
 -- Demo mode only: how far the app's clock has been moved forward (app/clock.py)
 CREATE TABLE IF NOT EXISTS demo_clock (id INTEGER PRIMARY KEY CHECK (id = 1), offset_seconds REAL NOT NULL);
 
+-- Accounts (app/auth.py). Reviewers are linked to their author record. Only session token hashes are stored.
+CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, name TEXT NOT NULL, email TEXT,
+    role TEXT NOT NULL CHECK (role IN ('editor', 'reviewer', 'author')),
+    is_senior INTEGER NOT NULL DEFAULT 0, author_id TEXT, password_hash TEXT NOT NULL, created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_users_author ON users(author_id);
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), created_at REAL NOT NULL,
+    expires_at REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS runs (
     id TEXT PRIMARY KEY, manuscript_id TEXT NOT NULL, status TEXT NOT NULL,
     policy TEXT NOT NULL, next_node TEXT, state TEXT, error TEXT,

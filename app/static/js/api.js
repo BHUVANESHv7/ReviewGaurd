@@ -24,6 +24,9 @@ async function request(method, url, body) {
   if (text) {
     try { data = JSON.parse(text); } catch { data = { error: text }; }
   }
+  if (res.status === 401 && !url.startsWith("/api/auth/login")) {
+    window.dispatchEvent(new CustomEvent("rg:signed-out"));  // the app shows the sign-in screen
+  }
   if (!res.ok) {
     const msg = data?.error || `${res.status} ${res.statusText}`;
     throw new ApiError(res.status, msg, data?.details);
@@ -51,6 +54,13 @@ export const api = {
   recordReply: (id, body) => request("POST", `/api/runs/${enc(id)}/responses`, body),
   reconcile: (id, editor) => request("POST", `/api/runs/${enc(id)}/reconcile${editor ? `?editor=${enc(editor)}` : ""}`, {}),
   coverage: () => request("GET", "/api/coverage"),
+  me: () => request("GET", "/api/auth/me"),
+  login: (username, password) => request("POST", "/api/auth/login", { username, password }),
+  logout: () => request("POST", "/api/auth/logout", {}),
+  demoUsers: () => request("GET", "/api/auth/demo-users"),
+  demoSwitch: (username) => request("POST", "/api/auth/demo-switch", { username }),
+  myInvitations: () => request("GET", "/api/reviewer/invitations"),
+  myInvitation: (iid) => request("GET", `/api/reviewer/invitations/${enc(iid)}`),
   panel: (id, body) => request("POST", `/api/runs/${enc(id)}/panel`, body),
   health: () => request("GET", "/api/health"),
   followups: (id) => request("GET", `/api/runs/${enc(id)}/followups`),

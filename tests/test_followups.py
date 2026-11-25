@@ -224,7 +224,9 @@ def test_suggestions_can_be_turned_off(env):
 
 
 # ------------------------------------------------------------- HTTP and demo --
-def _server(extra_env):
+def _server(extra_env, monkeypatch):
+    """A live server; requests.* go through a session signed in as the test editor."""
+    from tests.conftest import login_session
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -238,11 +240,14 @@ def _server(extra_env):
             break
         except requests.ConnectionError:
             time.sleep(0.2)
+    s = login_session(base)
+    for verb in ("get", "post", "put", "delete"):
+        monkeypatch.setattr(requests, verb, getattr(s, verb))
     return proc, base
 
 
-def test_dev_endpoints_do_not_exist_outside_demo_mode(env):
-    proc, base = _server({"RG_DEMO_MODE": "0"})
+def test_dev_endpoints_do_not_exist_outside_demo_mode(env, monkeypatch):
+    proc, base = _server({"RG_DEMO_MODE": "0"}, monkeypatch)
     try:
         assert requests.post(base + "/api/dev/clock", json={"advance_hours": 49}).status_code == 404
         assert requests.post(base + "/api/dev/invitations/INV-x/response",
@@ -253,9 +258,9 @@ def test_dev_endpoints_do_not_exist_outside_demo_mode(env):
         proc.wait(10)
 
 
-def test_demo_flow_over_http(env):
+def test_demo_flow_over_http(env, monkeypatch):
     store, jm, rid, top = sent_run(env, n=1)
-    proc, base = _server({"RG_DEMO_MODE": "1"})
+    proc, base = _server({"RG_DEMO_MODE": "1"}, monkeypatch)
     try:
         r = requests.post(f"{base}/api/runs/{rid}/followups/check").json()
         assert [i["status"] for i in r["invitations"]] == ["SENT"] and r["notices"] == []

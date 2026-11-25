@@ -75,6 +75,8 @@ class Settings:
 
     # Demo mode: enables /api/dev/* (move the clock forward, simulate reviewer answers). Never on in production.
     demo_mode: bool = field(default_factory=lambda: _env("RG_DEMO_MODE", "0") == "1")
+    # Session cookie: set RG_COOKIE_SECURE=1 when served over HTTPS (the cookie is then sent over HTTPS only).
+    cookie_secure: bool = field(default_factory=lambda: _env("RG_COOKIE_SECURE", "0") == "1")
 
 
 def get_settings() -> Settings:

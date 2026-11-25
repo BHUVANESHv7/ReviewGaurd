@@ -89,6 +89,28 @@ back to the defaults. Every other setting (paths, timeouts, limits, demo fault i
 (needs network and a free OpenAlex key; see the note in that file: it was written but not run in the build
 environment).
 
+## Sign-in and roles
+
+Everyone signs in (`app/auth.py`, standard library only). Passwords are hashed with `hashlib.scrypt`. The session
+is a random token in an HttpOnly, SameSite=Strict cookie; only its SHA-256 is stored. Set `RG_COOKIE_SECURE=1`
+behind HTTPS.
+
+| Role | Can use |
+|---|---|
+| **editor** | Everything for the journal: queue, runs, shortlist, invitations, declarations, policy, audit. `is_senior` marks the editor-in-chief (escalations). |
+| **reviewer** | Only `/api/reviewer/*`: their own invitations, declarations and clarification requests. Never other candidates' evidence, rankings, other reviewers or editor notes. |
+| author | Reserved; no author screens yet. |
+
+Authorization is enforced server-side for every `/api` request by one middleware: 401 when not signed in, 403 for
+the other role's endpoints. A reviewer asking for someone else's invitation gets 404. Hiding links in the UI is
+only a convenience. Audit entries name the signed-in user; a name typed into a request is no longer trusted.
+
+**Demo accounts.** `python -m data.generate_sample` (or `python -m data.seed_users`) seeds 2 editors (one senior)
+and 3 reviewers linked to real author records, and lists them in `data/demo_users.json` (git-ignored; local demos
+only). The reviewers are picked by an offline probe run: three CLEAR candidates of one manuscript, one of whom
+shared an institution with a manuscript author years ago, outside the conflict window. With `RG_DEMO_MODE=1` the
+header has a **role switcher** to show both sides without signing out.
+
 ## Editor UI
 
 A single-page app in `app/static/` built from the Stitch design (`design/stitch/`). It has no build step and no
@@ -133,6 +155,9 @@ verdict shows its evidence instead.
 | `POST /api/runs/{rid}/reconcile` | For finished runs: fetch replies, re-check each accepting reviewer on current data, compare with their declaration (`confirmed` / `undeclared` / `data_gap` / `outside_policy` / `outside_data`). If a re-check lookup fails, compares with the invitation-time report and says so |
 | `GET /api/coverage` | Journal-wide coverage from reconciled declarations: declared co-authorships/institutions, how many our data confirmed, and each blind spot (`not_found` or `check_skipped`). Runs also carry `coverage` (vetted/invited reviewers checked completely, missing checks by rule) and each candidate its own (`ran` of `applicable` checks; checks disabled by policy or not applicable are not counted against it) |
 | `PUT /api/policy[?editor=]` | Validates with the Policy model, writes `config/policy.yaml`, audits the change set |
+| `POST /api/auth/login` · `POST /api/auth/logout` · `GET /api/auth/me` | Sign in (sets the session cookie), sign out, current user (`{"user": null}` when signed out) |
+| `GET /api/auth/demo-users` · `POST /api/auth/demo-switch` | Demo mode only: the seeded demo users, and becoming one of them |
+| `GET /api/reviewer/invitations[/{iid}]` | Reviewer only: their own invitations (title, abstract, keywords, status; never the authors) |
 | `POST /api/runs/{rid}/panel` | Recompute the expertise panel: `{size, include, exclude}`; 422 when a CONFLICT reviewer is added |
 | `GET /api/runs/{rid}/followups` | Invitation statuses (`SENT` / `ACCEPTED` / `DECLINED` / `NO_RESPONSE`) and follow-up notices, as of the last check |
 | `POST /api/runs/{rid}/followups/check` | "Check now": derive each invitation's status with the app clock and create notices for declines and overdue invitations |

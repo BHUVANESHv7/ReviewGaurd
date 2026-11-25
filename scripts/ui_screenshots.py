@@ -37,6 +37,11 @@ FULLPAGE_CSS = """.shell{position:relative}.sidebar{position:absolute;bottom:aut
 .tabbar,.approve-bar{position:static!important}.topbar{position:static!important}"""
 
 
+# Screenshot account (local, throwaway databases only).
+EDITOR = {"username": "editor@shots", "password": "shots-editor-1", "name": "Morgan Lee"}
+HTTP = requests.Session()  # signed in as EDITOR on the current server
+
+
 def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -64,6 +69,10 @@ def server(tmp: Path, name: str, **extra_env):
             break
         except requests.ConnectionError:
             time.sleep(0.2)
+    global HTTP
+    HTTP = requests.Session()
+    assert HTTP.post(base + "/api/auth/login", json={"username": EDITOR["username"],
+                                                     "password": EDITOR["password"]}).status_code == 200
     try:
         yield base
     finally:
@@ -99,7 +108,7 @@ class Shooter:
 def wait_status(base: str, rid: str, statuses: tuple[str, ...], timeout: float = 90) -> dict:
     end = time.time() + timeout
     while time.time() < end:
-        v = requests.get(f"{base}/api/runs/{rid}").json()
+        v = HTTP.get(f"{base}/api/runs/{rid}").json()
         if v["status"] in statuses:
             return v
         time.sleep(0.4)
@@ -120,8 +129,20 @@ def start_from_detail(page: Page, base: str, mid: str, years: int | None = None)
     return run_id_from(page)
 
 
+def sign_in(page: Page, base: str, shot: "Shooter | None" = None) -> None:
+    page.goto(base + "/#/queue")
+    page.wait_for_selector("#login-form")
+    if shot:
+        shot.shot("sign-in")
+    page.fill("#lg-user", EDITOR["username"])
+    page.fill("#lg-pass", EDITOR["password"])
+    page.locator("#login-form button[type=submit]").click()
+    page.wait_for_selector(".ms-card")
+
+
 def main_flow(s: Shooter, base: str) -> None:
     page = s.page
+    sign_in(page, base, s)
     page.goto(base + "/#/queue")
     page.wait_for_selector(".ms-card")
     s.shot("queue")
@@ -237,7 +258,7 @@ def main_flow(s: Shooter, base: str) -> None:
     page.wait_for_url("**/review", timeout=90_000)
     page.wait_for_selector("section[aria-labelledby=h-rec] .cand")
     s.shot("review-5-year")
-    v = requests.get(f"{base}/api/runs/{rid2}").json()
+    v = HTTP.get(f"{base}/api/runs/{rid2}").json()
     assert v["policy"]["coauthor_window_years"] == 5
 
     # MS-007: unresolved manuscript author -> empty shortlist with an explanation
@@ -261,6 +282,7 @@ def main_flow(s: Shooter, base: str) -> None:
 
 def failed_flow(s: Shooter, base: str) -> None:
     page = s.page
+    sign_in(page, base)  # a new server: the earlier session does not exist here
     rid = start_from_detail(page, base, "MS-002")
     wait_status(base, rid, ("failed",))
     page.goto(f"{base}/#/runs/{rid}")
@@ -289,6 +311,11 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         build(tmp / "template.db")
+        from app.auth import create_user
+        from app.db import Store
+        st = Store(tmp / "template.db")
+        create_user(st, EDITOR["username"], EDITOR["password"], "editor", EDITOR["name"])
+        st.close()
         with sync_playwright() as p:
             browser = p.chromium.launch()
             for label, (w, h) in VIEWPORTS.items():

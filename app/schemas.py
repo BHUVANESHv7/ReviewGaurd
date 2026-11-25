@@ -390,8 +390,37 @@ class InvitationResponseResult(BaseModel):
     invitation_id: str
     reviewer_id: str
     manuscript_id: str
-    status: Literal["sent", "accepted", "declined"]
+    status: Literal["sent", "accepted", "declined", "withdrawn"]
     changed: bool
+
+
+class ReviewerInvitation(BaseModel):
+    """What a reviewer may see about one of their own invitations (no authors, no other reviewers)."""
+    invitation_id: str
+    manuscript_id: str
+    run_id: str | None = None
+    status: Literal["sent", "accepted", "declined", "withdrawn"]
+    sent_at: float
+    title: str
+    abstract: str
+    keywords: list[str] = Field(default_factory=list)
+    submitted_year: int
+
+
+class ReviewerInvitations(BaseModel):
+    reviewer_id: str
+    invitations: list[ReviewerInvitation]
+
+
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    username: str = Field(..., min_length=1, max_length=120)
+    password: str = Field(..., min_length=1, max_length=200)
+
+
+class DemoSwitch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    username: str = Field(..., min_length=1, max_length=120)
 
 
 class NoticeAction(BaseModel):

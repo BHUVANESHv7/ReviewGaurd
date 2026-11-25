@@ -23,13 +23,16 @@
       <span class="brand-text"><strong>ReviewGuard</strong><small id="journal-name">Editorial integrity</small></span>
     </a>
     <nav class="side-nav">
-      <a href="#/queue" data-nav="queue"><span data-icon="inbox"></span>Queue</a>
-      <a href="#/manuscripts/new" data-nav="new"><span data-icon="plus"></span>New manuscript</a>
-      <a href="#/queue" data-nav="pipeline" data-run-link="live"><span data-icon="pipeline"></span>Pipeline</a>
-      <a href="#/queue" data-nav="shortlist" data-run-link="review"><span data-icon="shortlist"></span>Shortlist</a>
-      <a href="#/policy" data-nav="policy"><span data-icon="policy"></span>Policy</a>
-      <a href="#/audit" data-nav="audit"><span data-icon="audit"></span>Audit log</a>
+      <a href="#/queue" data-nav="queue" data-role-only="editor"><span data-icon="inbox"></span>Queue</a>
+      <a href="#/manuscripts/new" data-nav="new" data-role-only="editor"><span data-icon="plus"></span>New manuscript</a>
+      <a href="#/queue" data-nav="pipeline" data-run-link="live" data-role-only="editor"><span data-icon="pipeline"></span>Pipeline</a>
+      <a href="#/queue" data-nav="shortlist" data-run-link="review" data-role-only="editor"><span data-icon="shortlist"></span>Shortlist</a>
+      <a href="#/declarations" data-nav="declarations" data-role-only="editor"><span data-icon="id"></span>Declarations</a>
+      <a href="#/policy" data-nav="policy" data-role-only="editor"><span data-icon="policy"></span>Policy</a>
+      <a href="#/audit" data-nav="audit" data-role-only="editor"><span data-icon="audit"></span>Audit log</a>
+      <a href="#/my" data-nav="my" data-role-only="reviewer"><span data-icon="mail"></span>My reviews</a>
     </nav>
+    <div class="side-user" id="side-user"></div>
     <p class="side-foot">Rules are code, not prompts. Every verdict carries its evidence.</p>
   </aside>
 
@@ -38,17 +41,18 @@
       <span class="brand-mark" data-icon="shield"></span>
       <span class="brand-text"><strong>ReviewGuard</strong></span>
     </a>
-    <a class="topbar-link" href="#/audit" data-nav="audit"><span data-icon="audit"></span><span>Audit</span></a>
+    <span class="topbar-user" id="top-user"></span>
   </header>
 
   <main id="main" tabindex="-1"></main>
 </div>
 
 <nav class="tabbar" aria-label="Primary">
-  <a href="#/queue" data-nav="queue"><span data-icon="inbox"></span>Queue</a>
-  <a href="#/queue" data-nav="pipeline" data-run-link="live"><span data-icon="pipeline"></span>Pipeline</a>
-  <a href="#/queue" data-nav="shortlist" data-run-link="review"><span data-icon="shortlist"></span>Shortlist</a>
-  <a href="#/policy" data-nav="policy"><span data-icon="policy"></span>Policy</a>
+  <a href="#/queue" data-nav="queue" data-role-only="editor"><span data-icon="inbox"></span>Queue</a>
+  <a href="#/queue" data-nav="pipeline" data-run-link="live" data-role-only="editor"><span data-icon="pipeline"></span>Pipeline</a>
+  <a href="#/queue" data-nav="shortlist" data-run-link="review" data-role-only="editor"><span data-icon="shortlist"></span>Shortlist</a>
+  <a href="#/declarations" data-nav="declarations" data-role-only="editor"><span data-icon="id"></span>Declarations</a>
+  <a href="#/my" data-nav="my" data-role-only="reviewer"><span data-icon="mail"></span>My reviews</a>
 </nav>
 
 <div id="overlay-root"></div>

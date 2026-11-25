@@ -10,8 +10,13 @@ import * as invitations from "./views/invitations.js";
 import * as report from "./views/report.js";
 import * as policy from "./views/policy.js";
 import * as audit from "./views/audit.js";
+import * as login from "./views/login.js";
+import * as reviewer from "./views/reviewer.js";
 
+// role: who may open the page (the server enforces the same rule on every API call).
 const ROUTES = [
+  { re: /^\/my$/, view: reviewer, nav: "my", title: "My reviews", role: "reviewer" },
+  { re: /^\/my\/invitations\/([^/]+)$/, view: reviewer, nav: "my", title: "Invitation", role: "reviewer", names: ["iid"] },
   { re: /^\/queue$/, view: queue, nav: "queue", title: "Editorial queue" },
   { re: /^\/manuscripts\/new$/, view: newMs, nav: "new", title: "New manuscript" },
   { re: /^\/manuscripts\/([^/]+)$/, view: manuscript, nav: "queue", title: "Manuscript", names: ["id"] },
@@ -25,11 +30,13 @@ const ROUTES = [
 ];
 
 const main = document.getElementById("main");
+let me = null; // { user, demo_mode }
+const home = () => (me?.user?.role === "reviewer" ? "#/my" : "#/queue");
 let current = null; // { route, key, instance, cleanups }
 let lastPath = null; // popstate and hashchange both fire for hash links; route once per path
 
 function parse() {
-  const path = decodeURI(location.hash.replace(/^#/, "")) || "/queue";
+  const path = decodeURI(location.hash.replace(/^#/, "")) || home().slice(1);
   for (const route of ROUTES) {
     const m = path.match(route.re);
     if (m) {
@@ -80,12 +87,14 @@ function cleanup() {
 }
 
 async function route(force = false) {
-  const path = location.hash || "#/queue";
+  if (!me) return;
+  const path = location.hash || home();
   if (!force && path === lastPath) return;
   lastPath = path;
   const found = parse();
-  if (!found) { navigate("#/queue", { replace: true }); return; }
+  if (!found) { navigate(home(), { replace: true }); return; }
   const { route: r, params } = found;
+  if ((r.role || "editor") !== me.user.role) { navigate(home(), { replace: true }); return; }
   setNav(r.nav);
   document.title = `${r.title} · ReviewGuard`;
   const key = r.view.key ? r.view.key(params) : null;
@@ -125,10 +134,61 @@ main.addEventListener("click", (e) => {
 window.addEventListener("popstate", () => route());
 window.addEventListener("hashchange", () => route());
 
+// ------------------------------------------------------------- session --
+function esc(s) { return String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`); }
+
+async function userMenu() {
+  const u = me.user;
+  let demo = "";
+  if (me.demo_mode) {
+    const users = await api.demoUsers().catch(() => []);
+    demo = `<label class="demo-switch"><span class="label-sm">Demo: view as</span>
+      <select class="select" id="demo-switch">${users.map((x) => `<option value="${esc(x.username)}" ${x.username === u.username ? "selected" : ""}>${esc(x.name)} (${x.role === "editor" ? (x.is_senior ? "editor-in-chief" : "editor") : "reviewer"})</option>`).join("")}</select></label>`;
+  }
+  const html = `<span class="who"><strong>${esc(u.name)}</strong><span class="label-sm">${u.role === "editor" ? (u.is_senior ? "Editor-in-chief" : "Editor") : "Reviewer"}</span></span>
+    ${demo}<button class="btn btn-sm" type="button" data-logout>Sign out</button>`;
+  for (const id of ["side-user", "top-user"]) document.getElementById(id).innerHTML = html;
+}
+
+function showSignedIn() {
+  document.body.dataset.role = me.user.role;
+  document.body.classList.remove("signed-out");
+  userMenu();
+  if (me.user.role === "editor") {
+    api.policy().then((p) => {
+      const el = document.getElementById("journal-name");
+      if (el && p?.journal) el.textContent = p.journal;
+    }).catch(() => { /* sidebar label stays generic */ });
+  }
+  lastPath = null;
+  route(true);
+}
+
+function showLogin(message = "") {
+  me = null;
+  cleanup();
+  current = null;
+  document.body.dataset.role = "";
+  document.body.classList.add("signed-out");
+  document.title = "Sign in · ReviewGuard";
+  login.render({ main, message, onSignedIn: (res) => { me = res; showSignedIn(); } });
+}
+
+document.addEventListener("click", async (e) => {
+  if (e.target.closest("[data-logout]")) {
+    await api.logout().catch(() => {});
+    history.replaceState(null, "", "#/");
+    showLogin("You are signed out.");
+  }
+});
+document.addEventListener("change", async (e) => {
+  if (e.target.id === "demo-switch") {
+    const res = await api.demoSwitch(e.target.value).catch(() => null);
+    if (res) { me = { ...me, user: res.user }; history.replaceState(null, "", home()); showSignedIn(); }
+  }
+});
+window.addEventListener("rg:signed-out", () => { if (me) showLogin("Your session has ended. Please sign in again."); });
+
 hydrateIcons(document);
 updateRunLinks();
-api.policy().then((p) => {
-  const el = document.getElementById("journal-name");
-  if (el && p?.journal) el.textContent = p.journal;
-}).catch(() => { /* sidebar label stays generic */ });
-route();
+api.me().then((res) => { if (res.user) { me = res; showSignedIn(); } else showLogin(); }).catch(() => showLogin());

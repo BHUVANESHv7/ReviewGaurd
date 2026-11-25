@@ -15,6 +15,7 @@ from contextlib import asynccontextmanager
 from pydantic import ValidationError
 from sse_starlette.sse import EventSourceResponse
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Mount, Route
@@ -29,14 +30,14 @@ from app.db import Store
 from app import reconciliation
 from app.jobs import JobManager, RunError, run_view
 from app.observability import run_report, setup_logging
-from app import followups
+from app import auth, followups, portal
 from app.clock import Clock, DemoModeOff
 from app.expertise import panel as panel_optimizer
 from app.mcp_client import ToolError, Toolbox
 from app.observability import Tracer
 from app.schemas import (
-    ApproveRequest, CreateManuscript, DevClock, DevResponse, InvitationResponseResult, NoticeAction, PanelRequest,
-    Policy, RecordResponse, StartRun,
+    ApproveRequest, CreateManuscript, DemoSwitch, DevClock, DevResponse, InvitationResponseResult, LoginRequest,
+    NoticeAction, PanelRequest, Policy, RecordResponse, StartRun,
 )
 
 TERMINAL = {"completed", "completed_with_errors", "failed", "awaiting_approval"}
@@ -72,6 +73,12 @@ async def _followup_loop(app: Starlette) -> None:
             await followups.check(app.state.store, settings, app.state.clock.now())
         except Exception as e:  # noqa: BLE001
             Tracer(app.state.store, "followups").emit("warning", "followups", message=f"follow-up check failed: {e}")
+
+
+def _actor(request: Request) -> str:
+    """Who did it, for the audit log: the signed-in user (a name in the request body is not trusted)."""
+    u = auth.current_user(request)
+    return u["name"]
 
 
 def _err(status: int, message: str, details=None) -> JSONResponse:
@@ -190,7 +197,7 @@ async def put_policy(request: Request):
     path.write_text(POLICY_HEADER + yaml.safe_dump(new.model_dump(), sort_keys=False, allow_unicode=True),
                     encoding="utf-8", newline="\n")
     changes = {k: {"from": old.get(k), "to": v} for k, v in new.model_dump().items() if old.get(k) != v}
-    editor = (request.query_params.get("editor") or "editor")[:80]
+    editor = _actor(request)
     request.app.state.store.audit(editor, "policy_updated", {"changes": changes})
     return JSONResponse({"policy": new.model_dump(), "changes": changes})
 
@@ -281,7 +288,7 @@ async def get_run(request: Request):
 @handle
 async def approve_run(request: Request):
     rid = request.path_params["rid"]
-    body = await _body(request, ApproveRequest)
+    body = (await _body(request, ApproveRequest)).model_copy(update={"editor": _actor(request)})
     jobs: JobManager = request.app.state.jobs
     jobs.approve(rid, body)
     jobs.start(rid)
@@ -311,6 +318,85 @@ async def expertise_panel(request: Request):
 
 def _followup_error(e: followups.FollowupError) -> RunError:
     return RunError(str(e), e.status)
+
+
+# ---------------------------------------------------------- reviewer portal --
+def _portal_error(e) -> RunError:
+    return RunError(str(e), e.status)
+
+
+@handle
+async def reviewer_invitations(request: Request):
+    """The signed-in reviewer's own invitations (title, abstract, status). Never other reviewers' data."""
+    user = auth.current_user(request)
+    async with portal.toolbox(request.app.state.store, get_settings()) as tb:
+        invs = await portal.my_invitations(tb, user)
+    return JSONResponse({"reviewer": {"name": user["name"]}, "invitations": [i.model_dump() for i in invs]})
+
+
+@handle
+async def reviewer_invitation(request: Request):
+    user = auth.current_user(request)
+    async with portal.toolbox(request.app.state.store, get_settings()) as tb:
+        try:
+            inv = await portal.my_invitation(tb, user, request.path_params["iid"])
+        except portal.PortalError as e:
+            raise _portal_error(e)
+    return JSONResponse({"invitation": inv.model_dump()})
+
+
+# ------------------------------------------------------------------ auth --
+@handle
+async def auth_login(request: Request):
+    body = await _body(request, LoginRequest)
+    try:
+        token, user = auth.login(request.app.state.store, body.username, body.password)
+    except auth.AuthError as e:
+        raise RunError(str(e), e.status)
+    request.app.state.store.audit(user["name"], "signed_in", {"user": user["username"], "role": user["role"]})
+    resp = JSONResponse({"user": user, "demo_mode": get_settings().demo_mode})
+    auth.set_cookie(resp, token, get_settings().cookie_secure)
+    return resp
+
+
+@handle
+async def auth_logout(request: Request):
+    auth.logout(request.app.state.store, request.cookies.get(auth.COOKIE))
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(auth.COOKIE, path="/")
+    return resp
+
+
+@handle
+async def auth_me(request: Request):
+    """The signed-in user, or {"user": null} (public, so a signed-out page load is not an error)."""
+    user = auth.user_for_token(request.app.state.store, request.cookies.get(auth.COOKIE))
+    return JSONResponse({"user": user, "demo_mode": get_settings().demo_mode})
+
+
+@handle
+async def auth_demo_users(request: Request):
+    """Demo mode only: the seeded demo users, for the role switcher."""
+    _demo_only()
+    rows = request.app.state.store.query("SELECT * FROM users WHERE username LIKE '%@demo' ORDER BY role, username")
+    return JSONResponse([auth.public_user(r) for r in rows])
+
+
+@handle
+async def auth_demo_switch(request: Request):
+    """Demo mode only: become another seeded demo user without a password (one person shows both sides)."""
+    _demo_only()
+    body = await _body(request, DemoSwitch)
+    row = request.app.state.store.one("SELECT * FROM users WHERE username = ? AND username LIKE '%@demo'",
+                                      (body.username.lower(),))
+    if not row:
+        raise RunError("no such demo user", 404)
+    auth.logout(request.app.state.store, request.cookies.get(auth.COOKIE))
+    token = auth.start_session(request.app.state.store, row["id"])
+    request.app.state.store.audit(row["name"], "demo_role_switch", {"user": row["username"], "role": row["role"]})
+    resp = JSONResponse({"user": auth.public_user(row)})
+    auth.set_cookie(resp, token, get_settings().cookie_secure)
+    return resp
 
 
 @handle
@@ -343,7 +429,7 @@ async def notice_invite(request: Request):
     body = await _body(request, NoticeAction)
     try:
         res = await followups.invite_next(request.app.state.store, get_settings(), request.path_params["nid"],
-                                          body.editor, request.app.state.clock.now())
+                                          _actor(request), request.app.state.clock.now())
     except followups.FollowupError as e:
         raise _followup_error(e)
     return JSONResponse(res)
@@ -354,7 +440,7 @@ async def notice_widen(request: Request):
     body = await _body(request, NoticeAction)
     try:
         res = followups.widen(request.app.state.store, request.app.state.jobs, request.path_params["nid"],
-                              body.editor, request.app.state.clock.now())
+                              _actor(request), request.app.state.clock.now())
     except followups.FollowupError as e:
         raise _followup_error(e)
     return JSONResponse(res, status_code=202 if res["status"] == "widened" else 200)
@@ -364,7 +450,7 @@ async def notice_widen(request: Request):
 async def notice_dismiss(request: Request):
     body = await _body(request, NoticeAction)
     try:
-        res = followups.dismiss(request.app.state.store, request.path_params["nid"], body.editor,
+        res = followups.dismiss(request.app.state.store, request.path_params["nid"], _actor(request),
                                 request.app.state.clock.now())
     except followups.FollowupError as e:
         raise _followup_error(e)
@@ -425,7 +511,7 @@ async def list_replies(request: Request):
 @handle
 async def record_reply(request: Request):
     rid = request.path_params["rid"]
-    body = await _body(request, RecordResponse)
+    body = (await _body(request, RecordResponse)).model_copy(update={"editor": _actor(request)})
     res = await request.app.state.jobs.record_reply(rid, body)
     return JSONResponse(res.model_dump(mode="json"), status_code=201 if res.created else 200)
 
@@ -434,8 +520,7 @@ async def record_reply(request: Request):
 async def reconcile_replies(request: Request):
     """Fetch replies, re-check accepting reviewers on current data, compare with their declarations."""
     rid = request.path_params["rid"]
-    editor = (request.query_params.get("editor") or "editor")[:80]
-    return JSONResponse(await request.app.state.jobs.reconcile(rid, editor))
+    return JSONResponse(await request.app.state.jobs.reconcile(rid, _actor(request)))
 
 @handle
 async def report(request: Request):
@@ -487,6 +572,12 @@ async def events(request: Request):
 
 routes = [
     Route("/", index), Route("/api/health", health),
+    Route("/api/auth/login", auth_login, methods=["POST"]), Route("/api/auth/logout", auth_logout, methods=["POST"]),
+    Route("/api/auth/me", auth_me, methods=["GET"]),
+    Route("/api/auth/demo-users", auth_demo_users, methods=["GET"]),
+    Route("/api/auth/demo-switch", auth_demo_switch, methods=["POST"]),
+    Route("/api/reviewer/invitations", reviewer_invitations, methods=["GET"]),
+    Route("/api/reviewer/invitations/{iid}", reviewer_invitation, methods=["GET"]),
     Route("/api/manuscripts", list_manuscripts, methods=["GET"]),
     Route("/api/manuscripts", create_manuscript, methods=["POST"]),
     Route("/api/manuscripts/{mid}", get_manuscript),
@@ -512,4 +603,4 @@ routes = [
     Mount("/static", app=StaticFiles(directory=ROOT / "app" / "static"), name="static"),
 ]
 
-app = Starlette(routes=routes, lifespan=lifespan)
+app = Starlette(routes=routes, lifespan=lifespan, middleware=[Middleware(auth.AuthMiddleware)])
