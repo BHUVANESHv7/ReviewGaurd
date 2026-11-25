@@ -158,6 +158,9 @@ verdict shows its evidence instead.
 | `POST /api/auth/login` · `POST /api/auth/logout` · `GET /api/auth/me` | Sign in (sets the session cookie), sign out, current user (`{"user": null}` when signed out) |
 | `GET /api/auth/demo-users` · `POST /api/auth/demo-switch` | Demo mode only: the seeded demo users, and becoming one of them |
 | `GET /api/reviewer/invitations[/{iid}]` | Reviewer only: their own invitations (title, abstract, keywords, status; never the authors) |
+| `POST /api/reviewer/invitations/{iid}/respond` | Reviewer: `{response: accepted \| declined}` for their own invitation (first answer wins) |
+| `POST /api/reviewer/invitations/{iid}/declaration` | Reviewer: `{answers: [{question_id, answer, details}], free_text}`; a new permanent version each time |
+| `GET /api/reviewer/invitations/{iid}/manuscript` | Reviewer: the full manuscript once the declaration is cleared (403 before); no authors when double-blind |
 | `POST /api/runs/{rid}/panel` | Recompute the expertise panel: `{size, include, exclude}`; 422 when a CONFLICT reviewer is added |
 | `GET /api/runs/{rid}/followups` | Invitation statuses (`SENT` / `ACCEPTED` / `DECLINED` / `NO_RESPONSE`) and follow-up notices, as of the last check |
 | `POST /api/runs/{rid}/followups/check` | "Check now": derive each invitation's status with the app clock and create notices for declines and overdue invitations |
@@ -233,6 +236,22 @@ Safety rules:
 ran (skips for missing data count against it; checks disabled by policy or not applicable do not); per run, how
 many vetted and invited reviewers were checked completely; per journal (`GET /api/coverage`, Audit page), how many
 declared co-authorships and institutions our data confirmed, and every blind spot.
+
+## Declaration Reconciliation 2.0
+
+Reviewers are asked to declare conflicts of interest, but self-declaration misses many of them. ReviewGuard
+compares each reviewer's declaration with independent evidence, explains differences neutrally, lets the reviewer
+clarify, has the editor decide with a written reason, and keeps a permanent trail.
+
+**The declaration** (reviewer portal, `#/my`). After accepting an invitation, and before the full manuscript, the
+reviewer answers the journal's questions (`declarations` in `policy.yaml`): co-authorship in the last
+`{window}` years, shared institutions (current or past), personal, financial and professional relationships.
+Each answer is Yes or No; a Yes asks for details. One optional free-text box covers anything else. Until the
+declaration is cleared the reviewer sees only the title and abstract (`GET .../manuscript` answers 403).
+
+**Permanent records.** A declaration is stored with the questions as asked. A correction is a new version that
+links to the one it supersedes. Database triggers refuse any UPDATE or DELETE on declarations, results, cases,
+case events and correction notes.
 
 ## Invitation follow-up (48-hour rule)
 

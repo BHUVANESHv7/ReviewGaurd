@@ -33,6 +33,37 @@ class InvitationsPolicy(BaseModel):
     suggest_next_on_decline: bool = True
 
 
+class DeclarationQuestion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(..., min_length=2, max_length=40, pattern=r"^[a-z_]+$")
+    text: str = Field(..., min_length=5, max_length=400)   # "{window}" is replaced by the co-authorship window
+    checkable: bool = False                                # only "coauthorship" and "institution" can be checked
+
+
+def _default_questions() -> list[DeclarationQuestion]:
+    return [DeclarationQuestion(id="coauthorship", checkable=True, text="Have you co-authored any publication with an "
+                                "author of this manuscript in the last {window} years?"),
+            DeclarationQuestion(id="institution", checkable=True, text="Have you shared an institution with an author "
+                                "of this manuscript (currently or in the past)?"),
+            DeclarationQuestion(id="personal", text="Do you have a personal relationship (for example, family, close "
+                                "friend, PhD advisor or student) with an author?"),
+            DeclarationQuestion(id="financial", text="Do you have a financial relationship or interest related to "
+                                "this work?"),
+            DeclarationQuestion(id="professional", text="Are you working on, or competing for funding on, the same "
+                                "research question?")]
+
+
+class DeclarationsPolicy(BaseModel):
+    """Declaration Reconciliation 2.0: what reviewers are asked after accepting, and how answers are checked."""
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool = True
+    questions: list[DeclarationQuestion] = Field(default_factory=_default_questions, min_length=1, max_length=20)
+    free_text: bool = True
+    double_blind: bool = False       # reviewers must not learn the authors: no auto-sent clarification
+    case_on_unverified: bool = True  # an UNVERIFIED answer to a question our data can check opens a case
+    min_reason_chars: int = Field(10, ge=1, le=500)  # editor actions need a written reason of at least this length
+
+
 class Policy(BaseModel):
     """Per-journal conflict policy (config/policy.yaml). Every rule is tunable."""
     model_config = ConfigDict(extra="forbid")
@@ -64,6 +95,7 @@ class Policy(BaseModel):
     competitor_check: CompetitorCheck = Field(default_factory=CompetitorCheck)
     llm_privacy: LlmPrivacy = Field(default_factory=LlmPrivacy)
     invitations: InvitationsPolicy = Field(default_factory=InvitationsPolicy)
+    declarations: DeclarationsPolicy = Field(default_factory=DeclarationsPolicy)
     expertise_high: int = Field(70, ge=1, le=100)
     expertise_medium: int = Field(40, ge=1, le=100)
 
@@ -410,6 +442,24 @@ class ReviewerInvitation(BaseModel):
 class ReviewerInvitations(BaseModel):
     reviewer_id: str
     invitations: list[ReviewerInvitation]
+
+
+class InvitationAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    response: Literal["accepted", "declined"]
+
+
+class DeclaredAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question_id: str = Field(..., min_length=2, max_length=40)
+    answer: Literal["yes", "no"]
+    details: str = Field("", max_length=1500)  # names, years, a short description (asked for on Yes)
+
+
+class DeclarationSubmit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    answers: list[DeclaredAnswer] = Field(..., min_length=1, max_length=20)
+    free_text: str = Field("", max_length=3000)
 
 
 class LoginRequest(BaseModel):

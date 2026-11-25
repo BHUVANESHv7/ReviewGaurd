@@ -133,6 +133,56 @@ CREATE TABLE IF NOT EXISTS sessions (
     expires_at REAL NOT NULL
 );
 
+-- Declaration Reconciliation 2.0 (app/declaration_service.py). Every row is permanent: corrections are new rows
+-- (a new declaration version, a new case event), enforced by the triggers below.
+CREATE TABLE IF NOT EXISTS declarations (
+    id TEXT PRIMARY KEY, invitation_id TEXT NOT NULL, manuscript_id TEXT NOT NULL, run_id TEXT,
+    reviewer_id TEXT NOT NULL, user_id TEXT NOT NULL, version INTEGER NOT NULL, supersedes TEXT,
+    questions TEXT NOT NULL,   -- JSON: the questions as asked (text after {window} substitution)
+    answers TEXT NOT NULL,     -- JSON: {question_id: {answer, details}}
+    free_text TEXT NOT NULL DEFAULT '', submitted_at REAL NOT NULL,
+    UNIQUE (invitation_id, version)
+);
+CREATE TABLE IF NOT EXISTS declaration_results (
+    id TEXT PRIMARY KEY, declaration_id TEXT NOT NULL REFERENCES declarations(id),
+    items TEXT NOT NULL, summary TEXT NOT NULL, opens_case INTEGER NOT NULL, computed_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cases (
+    id TEXT PRIMARY KEY, invitation_id TEXT NOT NULL, manuscript_id TEXT NOT NULL, run_id TEXT,
+    reviewer_id TEXT NOT NULL, opened_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_cases_invitation ON cases(invitation_id);
+CREATE TABLE IF NOT EXISTS case_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, case_id TEXT NOT NULL REFERENCES cases(id), kind TEXT NOT NULL,
+    actor_user_id TEXT, actor_name TEXT NOT NULL, actor_role TEXT NOT NULL,
+    payload TEXT NOT NULL, created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_case_events_case ON case_events(case_id);
+CREATE TABLE IF NOT EXISTS data_corrections (
+    id TEXT PRIMARY KEY, case_id TEXT NOT NULL, author_id TEXT NOT NULL, kind TEXT NOT NULL, note TEXT NOT NULL,
+    created_by TEXT NOT NULL, created_at REAL NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS declarations_no_update BEFORE UPDATE ON declarations
+    BEGIN SELECT RAISE(ABORT, 'declarations are permanent: submit a new version'); END;
+CREATE TRIGGER IF NOT EXISTS declarations_no_delete BEFORE DELETE ON declarations
+    BEGIN SELECT RAISE(ABORT, 'declarations are permanent'); END;
+CREATE TRIGGER IF NOT EXISTS declaration_results_no_update BEFORE UPDATE ON declaration_results
+    BEGIN SELECT RAISE(ABORT, 'results are permanent'); END;
+CREATE TRIGGER IF NOT EXISTS declaration_results_no_delete BEFORE DELETE ON declaration_results
+    BEGIN SELECT RAISE(ABORT, 'results are permanent'); END;
+CREATE TRIGGER IF NOT EXISTS cases_no_update BEFORE UPDATE ON cases
+    BEGIN SELECT RAISE(ABORT, 'cases are permanent: add a case event'); END;
+CREATE TRIGGER IF NOT EXISTS cases_no_delete BEFORE DELETE ON cases
+    BEGIN SELECT RAISE(ABORT, 'cases are permanent'); END;
+CREATE TRIGGER IF NOT EXISTS case_events_no_update BEFORE UPDATE ON case_events
+    BEGIN SELECT RAISE(ABORT, 'case events are permanent'); END;
+CREATE TRIGGER IF NOT EXISTS case_events_no_delete BEFORE DELETE ON case_events
+    BEGIN SELECT RAISE(ABORT, 'case events are permanent'); END;
+CREATE TRIGGER IF NOT EXISTS data_corrections_no_update BEFORE UPDATE ON data_corrections
+    BEGIN SELECT RAISE(ABORT, 'correction notes are permanent'); END;
+CREATE TRIGGER IF NOT EXISTS data_corrections_no_delete BEFORE DELETE ON data_corrections
+    BEGIN SELECT RAISE(ABORT, 'correction notes are permanent'); END;
+
 CREATE TABLE IF NOT EXISTS runs (
     id TEXT PRIMARY KEY, manuscript_id TEXT NOT NULL, status TEXT NOT NULL,
     policy TEXT NOT NULL, next_node TEXT, state TEXT, error TEXT,

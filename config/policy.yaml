@@ -57,6 +57,33 @@ invitations:
   check_interval_minutes: 15
   suggest_next_on_decline: true
 
+# Declaration Reconciliation 2.0: after accepting, reviewers answer these questions before they get the full
+# manuscript. Answers to checkable questions are compared with independent evidence (co-authorship, institutions);
+# differences open a case for the editor. Wording shown to reviewers is neutral. double_blind: reviewers must not
+# learn the authors (no automatic clarification that names or implies an author).
+declarations:
+  enabled: true
+  questions:
+    - id: coauthorship
+      text: "Have you co-authored any publication with an author of this manuscript in the last {window} years?"
+      checkable: true
+    - id: institution
+      text: "Have you shared an institution with an author of this manuscript (currently or in the past)?"
+      checkable: true
+    - id: personal
+      text: "Do you have a personal relationship (for example, family, close friend, PhD advisor or student) with an author?"
+      checkable: false
+    - id: financial
+      text: "Do you have a financial relationship or interest related to this work?"
+      checkable: false
+    - id: professional
+      text: "Are you working on, or competing for funding on, the same research question?"
+      checkable: false
+  free_text: true
+  double_blind: false
+  case_on_unverified: true   # an UNVERIFIED answer to a checkable question (identity unclear, data missing) opens a case
+  min_reason_chars: 10       # every editor action needs a written reason
+
 # Research expertise coverage: reviewers per complementary panel, and the 0-100 component scores that count
 # as High / Medium expertise (100 = as strong as the field's top 1% of authors; below Medium = Low).
 panel_size: 3

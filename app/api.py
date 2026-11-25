@@ -30,14 +30,14 @@ from app.db import Store
 from app import reconciliation
 from app.jobs import JobManager, RunError, run_view
 from app.observability import run_report, setup_logging
-from app import auth, followups, portal
+from app import auth, declaration_service as decl, followups, portal
 from app.clock import Clock, DemoModeOff
 from app.expertise import panel as panel_optimizer
 from app.mcp_client import ToolError, Toolbox
 from app.observability import Tracer
 from app.schemas import (
-    ApproveRequest, CreateManuscript, DemoSwitch, DevClock, DevResponse, InvitationResponseResult, LoginRequest,
-    NoticeAction, PanelRequest, Policy, RecordResponse, StartRun,
+    ApproveRequest, CreateManuscript, DeclarationSubmit, DemoSwitch, DevClock, DevResponse, InvitationAnswer,
+    InvitationResponseResult, LoginRequest, NoticeAction, PanelRequest, Policy, RecordResponse, StartRun,
 )
 
 TERMINAL = {"completed", "completed_with_errors", "failed", "awaiting_approval"}
@@ -334,15 +334,80 @@ async def reviewer_invitations(request: Request):
     return JSONResponse({"reviewer": {"name": user["name"]}, "invitations": [i.model_dump() for i in invs]})
 
 
+async def _my_invitation(request: Request, tb) -> tuple[dict, object]:
+    user = auth.current_user(request)
+    try:
+        return user, await portal.my_invitation(tb, user, request.path_params["iid"])
+    except portal.PortalError as e:
+        raise _portal_error(e)
+
+
+def _decl_error(e: decl.DeclarationError) -> RunError:
+    return RunError(str(e), e.status)
+
+
 @handle
 async def reviewer_invitation(request: Request):
-    user = auth.current_user(request)
-    async with portal.toolbox(request.app.state.store, get_settings()) as tb:
-        try:
-            inv = await portal.my_invitation(tb, user, request.path_params["iid"])
-        except portal.PortalError as e:
-            raise _portal_error(e)
-    return JSONResponse({"invitation": inv.model_dump()})
+    """One of the reviewer's own invitations, with their declaration state (and nothing about anyone else)."""
+    store = request.app.state.store
+    async with portal.toolbox(store, get_settings()) as tb:
+        user, inv = await _my_invitation(request, tb)
+    p = decl.run_policy(store, inv.run_id, get_settings())
+    return JSONResponse({"invitation": inv.model_dump(), "declaration": decl.reviewer_state(store, inv, p)})
+
+
+@handle
+async def reviewer_respond(request: Request):
+    """Accept or decline one's own invitation (editorial-mcp record_invitation_response; the first answer wins)."""
+    body = await _body(request, InvitationAnswer)
+    store = request.app.state.store
+    async with portal.toolbox(store, get_settings()) as tb:
+        user, inv = await _my_invitation(request, tb)
+        if inv.status != "sent":
+            raise RunError(f"this invitation is already {inv.status}", 409)
+        res = await tb.call("record_invitation_response", {"invitation_id": inv.invitation_id,
+                                                           "response": body.response},
+                            InvitationResponseResult, agent="portal")
+    store.audit(user["name"], f"invitation_{res.status}", {"invitation_id": inv.invitation_id,
+                                                            "manuscript_id": inv.manuscript_id,
+                                                            "reviewer_id": user["author_id"]})
+    return JSONResponse(res.model_dump())
+
+
+@handle
+async def reviewer_declare(request: Request):
+    """Submit a declaration (or a corrected one: a new version that links to the previous one)."""
+    body = await _body(request, DeclarationSubmit)
+    store = request.app.state.store
+    settings = get_settings()
+    async with portal.toolbox(store, settings) as tb:
+        user, inv = await _my_invitation(request, tb)
+    p = decl.run_policy(store, inv.run_id, settings)
+    try:
+        res = decl.submit(store, user, inv, body, p)
+    except decl.DeclarationError as e:
+        raise _decl_error(e)
+    return JSONResponse({**res, "declaration": decl.reviewer_state(store, inv, p)}, status_code=201)
+
+
+@handle
+async def reviewer_manuscript(request: Request):
+    """The full manuscript, only once the reviewer's declaration is cleared. Double-blind: without authors."""
+    store = request.app.state.store
+    async with portal.toolbox(store, get_settings()) as tb:
+        user, inv = await _my_invitation(request, tb)
+    p = decl.run_policy(store, inv.run_id, get_settings())
+    state = decl.reviewer_state(store, inv, p)
+    if not state["manuscript_access"]:
+        raise RunError("The full manuscript is available once your declaration has been checked.", 403)
+    from app.graph.workflow import load_manuscript_row
+    m = load_manuscript_row(store, inv.manuscript_id)
+    out = {"id": m["id"], "title": m["title"], "abstract": m["abstract"], "keywords": m["keywords"],
+           "full_text": "The full manuscript file would be attached here."}
+    if not p.declarations.double_blind:
+        out["authors"] = [a["name"] for a in m["authors"]]
+    store.audit(user["name"], "manuscript_opened", {"invitation_id": inv.invitation_id, "manuscript_id": m["id"]})
+    return JSONResponse(out)
 
 
 # ------------------------------------------------------------------ auth --
@@ -578,6 +643,9 @@ routes = [
     Route("/api/auth/demo-switch", auth_demo_switch, methods=["POST"]),
     Route("/api/reviewer/invitations", reviewer_invitations, methods=["GET"]),
     Route("/api/reviewer/invitations/{iid}", reviewer_invitation, methods=["GET"]),
+    Route("/api/reviewer/invitations/{iid}/respond", reviewer_respond, methods=["POST"]),
+    Route("/api/reviewer/invitations/{iid}/declaration", reviewer_declare, methods=["POST"]),
+    Route("/api/reviewer/invitations/{iid}/manuscript", reviewer_manuscript, methods=["GET"]),
     Route("/api/manuscripts", list_manuscripts, methods=["GET"]),
     Route("/api/manuscripts", create_manuscript, methods=["POST"]),
     Route("/api/manuscripts/{mid}", get_manuscript),
