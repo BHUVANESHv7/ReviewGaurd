@@ -113,7 +113,8 @@ async function route(force = false) {
   const ctx = {
     main, params, navigate,
     onCleanup: (fn) => cleanups.push(fn),
-    rerender: () => { current = null; route(true); },
+    // Stop the old view's streams and timers first, or it keeps drawing into the replaced page.
+    rerender: () => { cleanup(); current = null; route(true); },
   };
   current = { route: r, key, instance: null, cleanups };
   window.scrollTo(0, 0);

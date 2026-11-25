@@ -24,6 +24,7 @@ from pathlib import Path
 
 import requests
 from playwright.sync_api import Page, sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -286,7 +287,7 @@ def main_flow(s: Shooter, base: str) -> None:
     s.shot("ms008-injection-banner")
 
     page.goto(base + "/#/queue")
-    page.wait_for_selector(".ms-card")
+    page.wait_for_selector(".ms-card", timeout=90_000)
     s.shot("queue-after-runs", full=True)
 
 
@@ -301,8 +302,18 @@ def failed_flow(s: Shooter, base: str) -> None:
     page.goto(base + "/#/queue")
     page.wait_for_selector(f"[data-resume='{rid}']")
     s.shot("queue-failed")
-    page.locator(f"[data-resume='{rid}']").click()  # Resume from the queue card
-    page.wait_for_url(f"**/#/runs/{rid}")
+    # Resume from the queue card. The queue re-renders every 3 s while runs are busy, so a click
+    # can land on a button that is being replaced; retry until the resume request is really sent.
+    for attempt in range(3):
+        try:
+            with page.expect_response(lambda r: r.url.endswith(f"/api/runs/{rid}/resume"), timeout=5_000):
+                page.locator(f"[data-resume='{rid}']").click()
+            break
+        except PlaywrightTimeout:
+            if attempt == 2:
+                raise
+    # The resumed run can finish before the pipeline page is seen, so the page may already be on /review.
+    page.wait_for_url(lambda u: f"#/runs/{rid}" in u)
     page.wait_for_url("**/review", timeout=90_000)
     page.wait_for_selector("section[aria-labelledby=h-rec] .cand")
     s.shot("resumed-review")
