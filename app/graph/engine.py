@@ -38,7 +38,13 @@ class Graph:
     entry: str
     nodes: dict[str, NodeFn] = field(default_factory=dict)
     edges: dict[str, str | Router] = field(default_factory=dict)
-    interrupt_before: set[str] = field(default_factory=set)
+    interrupt_before: set[str] = field(default_factory=set)  # editor approval (state["approval"])
+    # Other human pauses: node -> (state key that must be set, run status while waiting, reason)
+    pauses: dict[str, tuple[str, str, str]] = field(default_factory=dict)
+
+    def add_pause(self, node: str, state_key: str, status: str, reason: str) -> "Graph":
+        self.pauses[node] = (state_key, status, reason)
+        return self
 
     def add_node(self, name: str, fn: NodeFn) -> "Graph":
         self.nodes[name] = fn
@@ -94,6 +100,11 @@ class Runner:
             if node in self.g.interrupt_before and not state.get("approval"):
                 self.checkpoint(run_id, step, node, state, "awaiting_approval")
                 self.tracer.emit("interrupt", node, reason="waiting for editor approval")
+                return state
+            pause = self.g.pauses.get(node)
+            if pause and not state.get(pause[0]):
+                self.checkpoint(run_id, step, node, state, pause[1])
+                self.tracer.emit("interrupt", node, reason=pause[2])
                 return state
             self.checkpoint(run_id, step, node, state, "running")
             crash_at = os.environ.get("RG_CRASH_BEFORE")

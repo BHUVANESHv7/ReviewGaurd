@@ -155,6 +155,34 @@ class JobManager:
         Tracer(self.store, run_id).emit("approved", None, editor=req.editor, reviewer_ids=req.reviewer_ids,
                                         override_ids=req.override_ids, justifications=req.justifications)
 
+    def confirm_topics(self, run_id: str, req, editor: str) -> dict:
+        """The editor confirms (and may edit) the topics; the run then continues from the pause. Both versions are
+        kept: the AI's original (state topics_original) and the editor's final (state topics)."""
+        row = self.store.one("SELECT status, policy FROM runs WHERE id=?", (run_id,))
+        if not row:
+            raise RunError(f"run {run_id} not found", 404)
+        if row["status"] != "awaiting_topics":
+            raise RunError(f"run is {row['status']}; topics can only be confirmed while awaiting_topics", 409)
+        p = Policy.model_validate_json(row["policy"])
+        state, next_node = Runner.latest(self.store, run_id)
+        original = state.get("topics_original") or state["topics"]
+        final = validate_topics(req, original, p.topics.max_topics)
+        changes = {k: {"removed": [x for x in _names(original, k) if x not in _names(final, k)],
+                       "added": [x for x in _names(final, k) if x not in _names(original, k)]}
+                   for k in ("topics", "keywords", "components")}
+        changed = any(v["removed"] or v["added"] for v in changes.values())
+        state.update(topics_original=original, topics=final,
+                     topics_confirmed={"by": editor, "at": time.time(), "changed": changed, "changes": changes})
+        resume_at = next_node or "confirm_topics"
+        self.store.execute("INSERT INTO checkpoints(run_id, step, next_node, state, created_at) VALUES (?,?,?,?,?)",
+                           (run_id, state.get("_step", 0), resume_at, json.dumps(state, default=str), time.time()))
+        self.store.execute("UPDATE runs SET status='pending', next_node=?, state=?, updated_at=? WHERE id=?",
+                           (resume_at, json.dumps(state, default=str), time.time(), run_id))
+        self.store.audit(editor, "topics_confirmed", {"run_id": run_id, "changed": changed, "changes": changes,
+                                                      "original": {k: _names(original, k) for k in changes},
+                                                      "final": {k: _names(final, k) for k in changes}})
+        return {"run_id": run_id, "changed": changed, "changes": changes}
+
     def resume(self, run_id: str) -> None:
         row = self.store.one("SELECT status FROM runs WHERE id=?", (run_id,))
         if not row:
@@ -178,7 +206,44 @@ class JobManager:
 # The eight steps the UI shows. `widen` loops back into step 4; `approval` is the human gate.
 STEPS = ["load_manuscript", "extract_topics", "resolve_authors", "find_candidates", "vet_candidates",
          "rank_candidates", "approval", "send_invitations"]
-_STEP_OF = {**{n: i + 1 for i, n in enumerate(STEPS)}, "widen": 4}
+_STEP_OF = {**{n: i + 1 for i, n in enumerate(STEPS)}, "widen": 4, "confirm_topics": 2}
+
+
+def _names(t: dict, key: str) -> list[str]:
+    return [c["name"] if isinstance(c, dict) else c for c in t.get(key, [])]
+
+
+def _clean(items: list[str], what: str, lo: int, hi: int) -> list[str]:
+    out, seen = [], set()
+    for raw in items:
+        x = " ".join(str(raw).split())
+        if not x:
+            raise RunError(f"{what}: empty items are not allowed", 422)
+        if len(x) > 60:
+            raise RunError(f"{what}: '{x[:30]}...' is longer than 60 characters", 422)
+        if x.lower() in seen:
+            raise RunError(f"{what}: '{x}' appears twice", 422)
+        seen.add(x.lower())
+        out.append(x)
+    if not lo <= len(out) <= hi:
+        raise RunError(f"{what}: give between {lo} and {hi} items", 422)
+    return out
+
+
+def validate_topics(req, original: dict, max_topics: int) -> dict:
+    """Server-side checks on the editor's topics: trimmed, non-empty, unique, at most 60 characters each, 1 to
+    max_topics topics and keywords, up to 8 components. The search query is rebuilt when they changed."""
+    from app.schemas import ManuscriptTopics
+    topics = _clean(req.topics, "topics", 1, max_topics)
+    keywords = _clean(req.keywords, "keywords", 1, max_topics)
+    comp_names = _clean([c.name for c in req.components], "components", 0, 8)
+    components = [{"name": n, "kind": c.kind} for n, c in zip(comp_names, req.components)]
+    query = original.get("search_query", "")
+    if topics != original.get("topics") or keywords != original.get("keywords"):
+        query = " ".join(dict.fromkeys([t.lower() for t in topics + keywords]))[:400]
+    final = {**original, "topics": topics, "keywords": keywords, "components": components,
+             "search_query": query if len(query) >= 3 else " ".join(topics)[:400]}
+    return ManuscriptTopics.model_validate(final).model_dump()
 
 
 def run_progress(store: Store, run_id: str, status: str, next_node: str | None, state: dict) -> dict:
@@ -200,6 +265,8 @@ def run_progress(store: Store, run_id: str, status: str, next_node: str | None, 
             found = json.loads(r["data"]).get("count", found)
     if status == "awaiting_approval":
         current = "approval"
+    elif status == "awaiting_topics":
+        current = "confirm_topics"
     elif status in ("completed", "completed_with_errors"):
         current = "send_invitations"
     elif status == "failed" and next_node:
@@ -238,6 +305,7 @@ def run_view(store: Store, run_id: str) -> dict:
         "ranker_provider": state.get("ranker_provider"),
         "expertise_coverage": state.get("expertise_coverage"),
         "llm_disclosure": llm_disclosure(store, run_id),
+        "topics_original": state.get("topics_original"), "topics_confirmed": state.get("topics_confirmed"),
         "ai_consent": consent.current(store, row["manuscript_id"]),
         "created_at": row["created_at"], "updated_at": row["updated_at"],
         "progress": run_progress(store, run_id, row["status"], row["next_node"], state),

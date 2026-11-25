@@ -66,7 +66,8 @@ async def main() -> None:
     store = Store(get_settings().db_path)
     jm = JobManager(store)
     overrides = {"coauthor_window_years": args.years} if args.years else {}
-    run_id = jm.create_run(args.manuscript_id, overrides)
+    # the command line has no editor to confirm topics: use them as extracted
+    run_id = jm.create_run(args.manuscript_id, {"topics": {"require_confirmation": False}, **overrides})
     await jm.execute(run_id)
     view = run_view(store, run_id)
     if args.approve and view["status"] == "awaiting_approval":

@@ -19,6 +19,7 @@ function bucket(m) {
   if (!s) return "none";
   if (s === "pending" || s === "running") return "active";
   if (s === "completed" || s === "completed_with_errors") return "done";
+  if (s === "awaiting_topics") return "awaiting_approval";  // also waits for the editor
   return s;
 }
 
@@ -40,6 +41,8 @@ function action(m) {
       return html`<a class="btn-text" href="#/runs/${rid}">Watch live run ${icon("arrowRight")}</a>`;
     case "awaiting_approval":
       return html`<a class="btn btn-primary" href="#/runs/${rid}/review">Review candidates ${icon("arrowRight")}</a>`;
+    case "awaiting_topics":
+      return html`<a class="btn btn-primary" href="#/runs/${rid}">Confirm topics ${icon("arrowRight")}</a>`;
     case "failed":
       return html`<button class="btn btn-danger" type="button" data-resume="${r.id}">${icon("refresh")}Resume</button>`;
     default:

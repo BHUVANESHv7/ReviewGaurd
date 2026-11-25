@@ -166,6 +166,7 @@ verdict shows its evidence instead.
 | `POST /api/declarations/cases/{cid}/actions` | Editor: `{action, reason, message?, correction?}`; actions `dismiss`, `request_clarification`, `confirm_conflict`, `mark_unresolved`, `escalate` |
 | `GET /api/reviewer/invitations/{iid}/manuscript` | Reviewer: the full manuscript once the declaration is cleared (403 before); no authors when double-blind |
 | `POST /api/manuscripts/{mid}/consent` | Editor: `{ai_consent: granted \| refused \| not_asked, note}` records the author's decision (or a withdrawal); `GET /api/manuscripts/{mid}` returns `ai_consent` and its history |
+| `POST /api/runs/{rid}/topics` | Editor: `{topics, keywords, components}` confirms (and may edit) the extracted topics while the run is `awaiting_topics`; 422 on invalid input, 409 when not paused |
 | `POST /api/runs/{rid}/panel` | Recompute the expertise panel: `{size, include, exclude}`; 422 when a CONFLICT reviewer is added |
 | `GET /api/runs/{rid}/followups` | Invitation statuses (`SENT` / `ACCEPTED` / `DECLINED` / `NO_RESPONSE`) and follow-up notices, as of the last check |
 | `POST /api/runs/{rid}/followups/check` | "Check now": derive each invitation's status with the app clock and create notices for declines and overdue invitations |
@@ -449,6 +450,36 @@ RG_OPENAI_MODEL=llama3.1
 ```
 
 The screen then says "→ OpenAI-compatible at localhost".
+
+## Editor confirms the topics before the reviewer search
+
+The AI (or the offline extractor) only suggests topics; a person confirms them before anything depends on them.
+With `topics.require_confirmation: true` (the default) the workflow pauses right after the Topic Extractor, in a
+`confirm_topics` step. It uses the engine's own pause, checkpoint and resume, like the approval gate; the run
+status is `awaiting_topics`.
+
+The live pipeline screen then shows the topics, keywords and the paper components used for expertise coverage. The
+editor edits, adds or removes items and clicks **Confirm topics**.
+
+The server checks the input:
+- 1 to `max_topics` topics and keywords;
+- up to 8 components;
+- no empty or duplicate items;
+- each item trimmed and at most 60 characters.
+
+On resume the Candidate Finder uses the confirmed list; the search query is rebuilt if the topics changed. Both
+versions are kept: the AI's original (`topics_original`) and the editor's final (`topics`), and the audit entry
+`topics_confirmed` records what was added and removed. A paused run survives a restart and resumes at the same
+pause without re-running the extractor.
+
+```yaml
+topics:
+  require_confirmation: true
+  max_topics: 10
+```
+
+With `require_confirmation: false` the run continues automatically, as before. The tests, `scripts.evaluate`,
+`scripts.run_demo` and the demo-account probe run headless with `false`, so their results are unchanged.
 
 ## Possible-competitor warning
 

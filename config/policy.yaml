@@ -84,6 +84,12 @@ declarations:
   case_on_unverified: true   # an UNVERIFIED answer to a checkable question (identity unclear, data missing) opens a case
   min_reason_chars: 10       # every editor action needs a written reason
 
+# The AI suggests topics; an editor confirms (and may edit) them before the reviewer search. With
+# require_confirmation: false the run continues automatically (scripts and tests that run headless use that).
+topics:
+  require_confirmation: true
+  max_topics: 10
+
 # Research expertise coverage: reviewers per complementary panel, and the 0-100 component scores that count
 # as High / Medium expertise (100 = as strong as the field's top 1% of authors; below Medium = Low).
 panel_size: 3

@@ -119,13 +119,19 @@ def run_id_from(page: Page) -> str:
     return page.url.split("#/runs/")[1].split("/")[0]
 
 
-def start_from_detail(page: Page, base: str, mid: str, years: int | None = None) -> str:
+def start_from_detail(page: Page, base: str, mid: str, years: int | None = None, shot: "Shooter | None" = None) -> str:
     page.goto(f"{base}/#/manuscripts/{mid}")
     page.wait_for_selector("#start-form")
     if years:
         page.locator(f"input[name=window][value='{years}']").check(force=True)
     page.locator("#start-form button[type=submit]").click()
     page.wait_for_url("**/#/runs/run-*")
+    # the run pauses for the editor to confirm the extracted topics (policy topics.require_confirmation)
+    page.wait_for_selector("#topics-form", timeout=90000)
+    if shot:
+        shot.shot("confirm-topics")
+    page.locator("#topics-form button[type=submit]").click()
+    page.wait_for_selector("#topics-form", state="detached", timeout=30000)
     return run_id_from(page)
 
 
@@ -164,6 +170,10 @@ def main_flow(s: Shooter, base: str) -> None:
     page.locator("#start-form button[type=submit]").click()
     page.wait_for_url("**/#/runs/run-*")
     rid = run_id_from(page)
+    page.wait_for_selector("#topics-form", timeout=90000)  # the editor confirms the extracted topics
+    s.shot("confirm-topics")
+    page.locator("#topics-form button[type=submit]").click()
+    page.wait_for_selector("#topics-form", state="detached", timeout=30000)
     page.wait_for_selector("#lv-steps .step")
     page.wait_for_timeout(2500)
     s.shot("pipeline-live")

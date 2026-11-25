@@ -75,6 +75,14 @@ async def n_extract_topics(state: dict, ctx: RunContext) -> dict:
     return {"topics": topics.model_dump(), "topics_provider": provider}
 
 
+async def n_confirm_topics(state: dict, ctx: RunContext) -> dict:
+    """Runs once the editor has confirmed the topics (the run pauses before this node)."""
+    c = state.get("topics_confirmed") or {}
+    ctx.tracer.emit("topics_confirmed", "editor", by=c.get("by"), changed=c.get("changed", False),
+                    topics=state["topics"]["topics"], keywords=state["topics"]["keywords"])
+    return {}
+
+
 async def n_resolve_authors(state: dict, ctx: RunContext) -> dict:
     ms, warnings = await conflict_checker.resolve_manuscript_authors(ctx, state["manuscript"])
     return {"ms_context": ms_to_dict(ms), "warnings": list(state.get("warnings", [])) + warnings}
@@ -184,7 +192,12 @@ async def n_send_invitations(state: dict, ctx: RunContext) -> dict:
 def build_graph(policy) -> Graph:
     g = Graph(entry="load_manuscript", interrupt_before={"send_invitations"})
     g.add_node("load_manuscript", n_load_manuscript).add_edge("load_manuscript", "extract_topics")
-    g.add_node("extract_topics", n_extract_topics).add_edge("extract_topics", "resolve_authors")
+    if policy.topics.require_confirmation:  # a person confirms the AI's topics before anything depends on them
+        g.add_node("extract_topics", n_extract_topics).add_edge("extract_topics", "confirm_topics")
+        g.add_node("confirm_topics", n_confirm_topics).add_edge("confirm_topics", "resolve_authors")
+        g.add_pause("confirm_topics", "topics_confirmed", "awaiting_topics", "waiting for the editor to confirm the topics")
+    else:
+        g.add_node("extract_topics", n_extract_topics).add_edge("extract_topics", "resolve_authors")
     g.add_node("resolve_authors", n_resolve_authors).add_edge("resolve_authors", "find_candidates")
     g.add_node("find_candidates", n_find_candidates).add_edge("find_candidates", "vet_candidates")
     g.add_node("vet_candidates", n_vet_candidates).add_conditional_edges("vet_candidates", route_after_vetting(policy))

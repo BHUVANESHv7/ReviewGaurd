@@ -3,10 +3,11 @@ import { api } from "../api.js";
 import { summarize } from "./telemetry.js";
 import {
   INJECTION_TEXT, RULES, STEP_LABELS, STEPS, announce, competitorBadge, emptyState, enc, errorState, fmtMs, html, icon,
-  isInjectionWarning, loading, mount, overloadBadge, plural, ruleChip, statusPill, verdictBadge,
+  hydrateIcons, isInjectionWarning, loading, mount, overloadBadge, plural, ruleChip, statusPill, verdictBadge,
 } from "../util.js";
 
-const TERMINAL = new Set(["awaiting_approval", "completed", "completed_with_errors", "failed"]);
+const TERMINAL = new Set(["awaiting_approval", "awaiting_topics", "completed", "completed_with_errors", "failed"]);
+const KINDS = ["method", "application", "data", "evaluation", "topic"];
 const VERDICTS = ["CLEAR", "FLAG", "UNVERIFIED", "CONFLICT"];
 
 export async function render(ctx) {
@@ -225,9 +226,51 @@ export async function render(ctx) {
       <span><span class="t-type">${e.type}</span> <span class="${e.data?.ok === false || e.type === "warning" ? "bad" : ""}">${summarize(e)}</span></span></li>`));
   }
 
+  function topicsForm() {
+    const t = view.topics || { topics: [], keywords: [], components: [] };
+    const max = view.policy?.topics?.max_topics ?? 10;
+    const lines = (xs) => xs.join("\n");
+    return html`<form class="card stack-sm accent-top" id="topics-form" novalidate aria-labelledby="h-topics">
+      <h2 id="h-topics" class="section-title">${icon("search")}Confirm the topics</h2>
+      <p class="body-sm">The ${view.topics_provider === "offline" ? "offline extractor" : "AI"} suggested these. Edit, add or remove items (one per line),
+        then confirm: the reviewer search uses exactly this list. Both versions are kept in the audit log.</p>
+      <div class="field"><label for="tp-topics">Topics (1–${max})</label>
+        <textarea class="textarea" id="tp-topics" rows="4">${lines(t.topics)}</textarea></div>
+      <div class="field"><label for="tp-keywords">Keywords (1–${max})</label>
+        <textarea class="textarea" id="tp-keywords" rows="5">${lines(t.keywords)}</textarea></div>
+      <div class="field"><label for="tp-components">Paper components for expertise coverage (one per line, “kind: name”; kinds: ${KINDS.join(", ")})</label>
+        <textarea class="textarea" id="tp-components" rows="4">${lines((t.components || []).map((c) => `${c.kind}: ${c.name}`))}</textarea></div>
+      <p class="field-error" id="tp-err" role="alert" hidden></p>
+      <button class="btn btn-primary btn-lg" type="submit">${icon("check")}Confirm topics</button>
+    </form>`;
+  }
+
   function drawCta() {
     const st = view.status;
     let cta = "";
+    if (st === "awaiting_topics") {
+      if ($("topics-form")) return;  // keep what the editor is typing
+      mount($("lv-cta"), topicsForm());
+      hydrateIcons($("lv-cta"));
+      $("topics-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const f = e.currentTarget;
+        const list = (id) => f.querySelector(id).value.split("\n").map((x) => x.trim()).filter(Boolean);
+        const err = f.querySelector("#tp-err");
+        const components = list("#tp-components").map((line) => {
+          const m = line.match(/^([a-z]+)\s*:\s*(.+)$/i);
+          return m && KINDS.includes(m[1].toLowerCase()) ? { kind: m[1].toLowerCase(), name: m[2].trim() } : { kind: "topic", name: line };
+        });
+        const btn = f.querySelector("[type=submit]");
+        btn.disabled = true;
+        try {
+          await api.confirmTopics(rid, { topics: list("#tp-topics"), keywords: list("#tp-keywords"), components });
+          announce("Topics confirmed. The reviewer search continues.");
+          ctx.rerender();
+        } catch (ex) { err.textContent = ex.message; err.hidden = false; btn.disabled = false; }
+      });
+      return;
+    }
     if (st === "awaiting_approval") {
       cta = html`<a class="btn btn-primary btn-lg btn-block" href="#/runs/${enc(rid)}/review">${icon("shortlist")}Review shortlist (${view.shortlist.length})</a>`;
     } else if (st === "completed" || st === "completed_with_errors") {

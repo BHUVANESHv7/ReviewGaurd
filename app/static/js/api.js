@@ -47,6 +47,7 @@ export const api = {
   startRun: (manuscript_id, policy_overrides) => request("POST", "/api/runs", { manuscript_id, policy_overrides }),
   approve: (id, body) => request("POST", `/api/runs/${enc(id)}/approve`, body),
   resume: (id) => request("POST", `/api/runs/${enc(id)}/resume`, {}),
+  confirmTopics: (id, body) => request("POST", `/api/runs/${enc(id)}/topics`, body),
   report: (id) => request("GET", `/api/runs/${enc(id)}/report`),
   trace: (id) => request("GET", `/api/runs/${enc(id)}/trace`),
   candidate: (rid, cid) => request("GET", `/api/runs/${enc(rid)}/candidates/${enc(cid)}`),

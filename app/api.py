@@ -36,11 +36,11 @@ from app.expertise import panel as panel_optimizer
 from app.mcp_client import ToolError, Toolbox
 from app.observability import Tracer
 from app.schemas import (
-    ApproveRequest, CaseAction, ClarificationAnswer, ConsentUpdate, CreateManuscript, DeclarationSubmit, DemoSwitch, DevClock, DevResponse, InvitationAnswer,
+    ApproveRequest, TopicsConfirm, CaseAction, ClarificationAnswer, ConsentUpdate, CreateManuscript, DeclarationSubmit, DemoSwitch, DevClock, DevResponse, InvitationAnswer,
     InvitationResponseResult, LoginRequest, NoticeAction, PanelRequest, Policy, RecordResponse, StartRun,
 )
 
-TERMINAL = {"completed", "completed_with_errors", "failed", "awaiting_approval"}
+TERMINAL = {"completed", "completed_with_errors", "failed", "awaiting_approval", "awaiting_topics"}
 
 
 @asynccontextmanager
@@ -628,6 +628,17 @@ async def dev_response(request: Request):
 
 
 @handle
+async def confirm_topics(request: Request):
+    """The editor confirms (and may edit) the AI's topics; the run then continues to the reviewer search."""
+    rid = request.path_params["rid"]
+    body = await _body(request, TopicsConfirm)
+    jobs: JobManager = request.app.state.jobs
+    res = jobs.confirm_topics(rid, body, _actor(request))
+    jobs.start(rid)
+    return JSONResponse({**res, "status": "pending"}, status_code=202)
+
+
+@handle
 async def resume_run(request: Request):
     rid = request.path_params["rid"]
     jobs: JobManager = request.app.state.jobs
@@ -730,6 +741,7 @@ routes = [
     Route("/api/runs/{rid}", get_run), Route("/api/runs/{rid}/events", events),
     Route("/api/runs/{rid}/approve", approve_run, methods=["POST"]),
     Route("/api/runs/{rid}/resume", resume_run, methods=["POST"]),
+    Route("/api/runs/{rid}/topics", confirm_topics, methods=["POST"]),
     Route("/api/runs/{rid}/panel", expertise_panel, methods=["POST"]),
     Route("/api/runs/{rid}/followups", followup_view, methods=["GET"]),
     Route("/api/runs/{rid}/followups/check", followup_check, methods=["POST"]),

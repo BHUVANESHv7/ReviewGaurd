@@ -55,7 +55,7 @@ def choose(db_path: Path) -> dict:
         jm = JobManager(store, Settings(), providers=[])  # no LLM: the probe must not send anything anywhere
         mids = [r["id"] for r in store.query("SELECT id FROM manuscripts ORDER BY id")][:MAX_PROBES]
         for mid in mids:
-            rid = jm.create_run(mid, {})
+            rid = jm.create_run(mid, {"topics": {"require_confirmation": False}})
             asyncio.run(jm.execute(rid))
             state = json.loads(store.one("SELECT state FROM runs WHERE id=?", (rid,))["state"] or "{}")
             if not state.get("reports"):

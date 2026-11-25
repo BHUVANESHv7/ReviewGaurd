@@ -37,6 +37,7 @@ for _key in ("GEMINI_API_KEY", "OPENAI_API_KEY"):
 from tests.fixtures.planted_data import build  # noqa: E402
 
 VERDICTS = ["CLEAR", "FLAG", "UNVERIFIED", "CONFLICT"]
+HEADLESS = {"topics": {"require_confirmation": False}}  # no editor here: topics are used as extracted
 
 
 def fresh_env(tmp: Path, template: Path, name: str) -> Path:
@@ -64,7 +65,7 @@ async def run_gate(ms_id: str, overrides: dict | None = None, server_env: dict |
     from app.jobs import JobManager, run_view
     store = Store(get_settings().db_path)
     jm = JobManager(store, server_env=server_env or {})
-    rid = jm.create_run(ms_id, overrides or {})
+    rid = jm.create_run(ms_id, {**HEADLESS, **(overrides or {})})
     await jm.execute(rid)
     return store, rid, run_view(store, rid)
 
@@ -204,7 +205,7 @@ def eval_reconciliation(gt: dict, tmp: Path, template: Path) -> dict:
             fresh_env(tmp, template, f"rec{years}{ms_id}")
             store = Store(get_settings().db_path)
             jm = JobManager(store)
-            rid = jm.create_run(ms_id, {"coauthor_window_years": years})
+            rid = jm.create_run(ms_id, {**HEADLESS, "coauthor_window_years": years})
             asyncio.run(jm.execute(rid))
             v = run_view(store, rid)
             policy = Policy.model_validate(v["policy"])
@@ -432,7 +433,7 @@ def eval_realistic(tmp: Path, limit: int | None = None, seed: int = REALISTIC_SE
         store = Store(get_settings().db_path)
         jm = JobManager(store)
         mids = sorted(gt["manuscripts"])[:limit]
-        rids = {mid: jm.create_run(mid, {**(policy or {}), "coauthor_window_years": years}) for mid in mids}
+        rids = {mid: jm.create_run(mid, {**HEADLESS, **(policy or {}), "coauthor_window_years": years}) for mid in mids}
 
         async def run_all() -> None:
             await asyncio.gather(*(jm.execute(rids[mid]) for mid in mids))

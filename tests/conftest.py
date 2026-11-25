@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -58,7 +59,9 @@ def env(tmp_path, template_db, monkeypatch):
     shutil.copy(template_db, db)
     monkeypatch.setenv("RG_DB_PATH", str(db))
     # never let a test rewrite the real config/policy.yaml (PUT /api/policy writes the file)
-    shutil.copy(ROOT / "config" / "policy.yaml", tmp_path / "policy.yaml")
+    pol = yaml.safe_load((ROOT / "config" / "policy.yaml").read_text(encoding="utf-8"))
+    pol["topics"]["require_confirmation"] = False  # tests run headless; test_topics.py turns the pause on
+    (tmp_path / "policy.yaml").write_text(yaml.safe_dump(pol, sort_keys=False), encoding="utf-8")
     monkeypatch.setenv("RG_POLICY_PATH", str(tmp_path / "policy.yaml"))
     monkeypatch.setenv("RG_OUTBOX_DIR", str(tmp_path / "outbox"))
     monkeypatch.setenv("RG_TOOL_TIMEOUT", "3")

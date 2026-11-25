@@ -121,10 +121,11 @@ export function ruleChip(id, verdict) {
 }
 
 export const STATUS_LABEL = {
-  pending: "Queued", running: "Running", awaiting_approval: "Awaiting approval", completed: "Invitations sent",
+  pending: "Queued", running: "Running", awaiting_approval: "Awaiting approval", awaiting_topics: "Confirm topics",
+  completed: "Invitations sent",
   completed_with_errors: "Sent with errors", failed: "Failed",
 };
-const STATUS_ICON = { pending: "clock", running: "loader", awaiting_approval: "hourglass", completed: "checkCircle",
+const STATUS_ICON = { pending: "clock", running: "loader", awaiting_approval: "hourglass", awaiting_topics: "search", completed: "checkCircle",
   completed_with_errors: "triangle", failed: "triangle" };
 export function statusPill(status) {
   if (!status) return html`<span class="status s-none">${icon("file")}<span>Not screened</span></span>`;
@@ -135,7 +136,7 @@ export function statusPill(status) {
 export const STEP_LABELS = {
   load_manuscript: "Load manuscript", extract_topics: "Extract topics", resolve_authors: "Identify manuscript authors",
   find_candidates: "Find candidate reviewers", vet_candidates: "Check conflicts (R1-R8)", rank_candidates: "Rank usable candidates",
-  approval: "Editor approval", send_invitations: "Send invitations", widen: "Widen search",
+  approval: "Editor approval", send_invitations: "Send invitations", widen: "Widen search", confirm_topics: "Confirm topics",
 };
 export const STEPS = ["load_manuscript", "extract_topics", "resolve_authors", "find_candidates", "vet_candidates",
   "rank_candidates", "approval", "send_invitations"];

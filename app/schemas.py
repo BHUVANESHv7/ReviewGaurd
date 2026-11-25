@@ -64,6 +64,13 @@ class DeclarationsPolicy(BaseModel):
     min_reason_chars: int = Field(10, ge=1, le=500)  # editor actions need a written reason of at least this length
 
 
+class TopicsPolicy(BaseModel):
+    """The editor confirms the AI's topics before the reviewer search (a pause after the Topic Extractor)."""
+    model_config = ConfigDict(extra="forbid")
+    require_confirmation: bool = True
+    max_topics: int = Field(10, ge=1, le=20)
+
+
 class Policy(BaseModel):
     """Per-journal conflict policy (config/policy.yaml). Every rule is tunable."""
     model_config = ConfigDict(extra="forbid")
@@ -96,6 +103,7 @@ class Policy(BaseModel):
     llm_privacy: LlmPrivacy = Field(default_factory=LlmPrivacy)
     invitations: InvitationsPolicy = Field(default_factory=InvitationsPolicy)
     declarations: DeclarationsPolicy = Field(default_factory=DeclarationsPolicy)
+    topics: TopicsPolicy = Field(default_factory=TopicsPolicy)
     expertise_high: int = Field(70, ge=1, le=100)
     expertise_medium: int = Field(40, ge=1, le=100)
 
@@ -195,8 +203,8 @@ class ResearchComponent(BaseModel):
 class ManuscriptTopics(BaseModel):
     """Topic Extractor output. Tight limits double as prompt-injection hygiene."""
     field: str = Field(..., min_length=2, max_length=80)
-    topics: list[str] = Field(..., min_length=1, max_length=8)
-    keywords: list[str] = Field(..., min_length=2, max_length=12)
+    topics: list[str] = Field(..., min_length=1, max_length=20)    # the editor may edit up to topics.max_topics
+    keywords: list[str] = Field(..., min_length=1, max_length=20)
     search_query: str = Field(..., min_length=3, max_length=400)
     # Research components for expertise coverage. Optional: when empty they are derived from the keywords.
     components: list[ResearchComponent] = Field(default_factory=list, max_length=8)
@@ -424,6 +432,14 @@ class StartRun(BaseModel):
     model_config = ConfigDict(extra="forbid")
     manuscript_id: str
     policy_overrides: dict = Field(default_factory=dict)
+
+
+class TopicsConfirm(BaseModel):
+    """The editor's confirmed (possibly edited) topics, keywords and research components."""
+    model_config = ConfigDict(extra="forbid")
+    topics: list[str] = Field(..., max_length=50)
+    keywords: list[str] = Field(..., max_length=50)
+    components: list[ResearchComponent] = Field(default_factory=list, max_length=8)
 
 
 class InvitationResponseResult(BaseModel):
