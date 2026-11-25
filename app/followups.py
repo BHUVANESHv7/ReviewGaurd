@@ -30,7 +30,7 @@ from app.mcp_client import ToolError, Toolbox, ToolUnavailable
 from app.observability import Tracer
 from app.schemas import InvitationResult, Policy, ReviewerLoad, Verdict
 
-SENT, ACCEPTED, DECLINED, NO_RESPONSE = "SENT", "ACCEPTED", "DECLINED", "NO_RESPONSE"
+SENT, ACCEPTED, DECLINED, NO_RESPONSE, WITHDRAWN = "SENT", "ACCEPTED", "DECLINED", "NO_RESPONSE", "WITHDRAWN"
 FINISHED = ("completed", "completed_with_errors")
 _locks: dict[str, asyncio.Lock] = {}
 
@@ -57,6 +57,8 @@ class _InvitationList(BaseModel):
 def status_of(status: str, created_at: float, now: float, window_hours: float) -> str:
     if status == "accepted":
         return ACCEPTED
+    if status == "withdrawn":
+        return WITHDRAWN
     if status == "declined":
         return DECLINED
     return NO_RESPONSE if now - created_at >= window_hours * 3600 else SENT
@@ -105,7 +107,9 @@ async def next_reviewer(tb: Toolbox, state: dict, p: Policy, invited: set[str]) 
 
 
 def _message(name: str, kind: str, window: int, suggestion: dict | None, suggest: bool) -> str:
-    head = f"{name} has not replied in {window} hours." if kind == "no_response" else f"{name} declined the invitation."
+    head = {"no_response": f"{name} has not replied in {window} hours.",
+            "withdrawn": f"The invitation to {name} was withdrawn (conflict confirmed)."}.get(
+        kind, f"{name} declined the invitation.")
     if not suggest:
         return head
     if suggestion:
@@ -167,6 +171,30 @@ async def check_run(store: Store, tb: Toolbox, run_id: str, now: float) -> dict:
     store.execute("INSERT INTO followup_snapshots VALUES (?,?,?) ON CONFLICT(run_id) DO UPDATE SET "
                   "checked_at=excluded.checked_at, statuses=excluded.statuses", (run_id, now, json.dumps(statuses)))
     return snapshot(store, run_id)
+
+
+async def withdrawal_notice(store: Store, tb: Toolbox, run_id: str, invitation_id: str, reviewer_id: str,
+                            now: float) -> dict | None:
+    """After the editor confirms a conflict and the invitation is withdrawn: a notice naming the next suitable
+    reviewer (same rules as for a decline). Nothing is sent until the editor clicks Invite."""
+    row, state, p = _run(store, run_id)
+    if store.one("SELECT 1 FROM followup_notices WHERE invitation_id=?", (invitation_id,)):
+        return None
+    listed = await tb.call("list_invitations", {"manuscript_id": row["manuscript_id"]}, _InvitationList,
+                           agent="followups")
+    reserved = {n["suggestion"]["author_id"] for n in notices(store, run_id) if n["status"] == "open" and n["suggestion"]}
+    sugg, skipped = await next_reviewer(tb, state, p, {i.reviewer_id for i in listed.invitations} | reserved)
+    name = state.get("reports", {}).get(reviewer_id, {}).get("candidate_name", reviewer_id)
+    nid = f"NOT-{uuid.uuid4().hex[:10]}"
+    store.execute("INSERT INTO followup_notices(id, run_id, manuscript_id, invitation_id, reviewer_id, kind, "
+                  "message, suggestion, skipped, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                  (nid, run_id, row["manuscript_id"], invitation_id, reviewer_id, "withdrawn",
+                   _message(name, "withdrawn", p.invitations.response_window_hours, sugg, True),
+                   json.dumps(sugg) if sugg else None, json.dumps(skipped), "open", now))
+    store.audit("system", "followup_notice", {"run_id": run_id, "invitation_id": invitation_id,
+                                              "reviewer_id": reviewer_id, "kind": "withdrawn",
+                                              "suggestion": sugg["author_id"] if sugg else None})
+    return {"notice_id": nid, "suggestion": sugg}
 
 
 def runs_to_check(store: Store) -> list[str]:

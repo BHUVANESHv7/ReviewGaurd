@@ -469,6 +469,21 @@ class ClarificationAnswer(BaseModel):
     explanation: str = Field(..., min_length=3, max_length=2000)
 
 
+class CaseCorrection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["wrong_identity", "outdated_record"]
+    note: str = Field("", max_length=2000)
+
+
+class CaseAction(BaseModel):
+    """An editor's decision on a declaration case. Every action needs a written reason."""
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["confirm_conflict", "request_clarification", "dismiss", "mark_unresolved", "escalate"]
+    reason: str = Field(..., max_length=4000)
+    message: str = Field("", max_length=2000)  # request_clarification: what the reviewer will read
+    correction: CaseCorrection | None = None   # dismiss: a note for the data team (wrong identity, outdated record)
+
+
 class LoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     username: str = Field(..., min_length=1, max_length=120)

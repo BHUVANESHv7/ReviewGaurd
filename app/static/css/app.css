@@ -666,3 +666,11 @@ body.signed-out main { margin-left: 0; max-width: none; }
   .side-user .select { max-width: 60px; }
   .side-user .btn { font-size: 9px; padding: 4px; width: 60px; white-space: normal; line-height: 11px; align-self: center; }
 }
+
+/* ------------------------------------------------------------- declarations --- */
+.decl-item-row { border: 1px solid var(--line); border-radius: var(--r-lg); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.decl-item-row.is-match { background: var(--surface-low); }
+.decl-q { border: 0; padding: 0; margin: 0; }
+.timeline li { border-left: 2px solid var(--line); padding-left: 10px; }
+.nav-short { display: none; }
+@media (max-width: 1024px) { .side-nav .nav-long { display: none; } .side-nav .nav-short { display: inline; } }

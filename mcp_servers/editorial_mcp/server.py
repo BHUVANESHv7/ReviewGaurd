@@ -175,6 +175,39 @@ def record_reviewer_response(invitation_id: str, accepted: bool, declaration: di
 
 
 @mcp.tool()
+def withdraw_invitation(invitation_id: str, message: str) -> InvitationResponseResult:
+    """Withdraw an invitation (e.g. the editor confirmed a conflict) and send the reviewer a neutral message.
+    Idempotent: withdrawing again changes nothing (changed=false). Frees the review slot it had reserved."""
+    inject("withdraw_invitation")
+    if not message or len(message) > 2000:
+        raise ToolError("INVALID: give a message of at most 2000 characters")
+    conn = _db()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        inv = conn.execute("SELECT i.*, a.name, a.email FROM invitations i JOIN authors a ON a.id = i.reviewer_id "
+                           "WHERE i.id = ?", (invitation_id,)).fetchone()
+        if inv is None:
+            conn.rollback()
+            raise ToolError(f"NOT_FOUND: invitation {invitation_id}")
+        changed = inv["status"] != "withdrawn"
+        if changed:
+            conn.execute("UPDATE invitations SET status = 'withdrawn' WHERE id = ?", (invitation_id,))
+            conn.execute("UPDATE reviewer_load SET active_reviews = MAX(0, active_reviews - 1) WHERE author_id = ?",
+                         (inv["reviewer_id"],))
+        conn.commit()
+    finally:
+        conn.close()
+    if changed:
+        outbox = get_settings().outbox_dir
+        outbox.mkdir(parents=True, exist_ok=True)
+        (outbox / f"{invitation_id}-withdrawn.eml").write_text(
+            f"To: {inv['name']} <{inv['email'] or 'no-email-on-file'}>\n"
+            f"Subject: Update on your invitation to review manuscript {inv['manuscript_id']}\n\n{message}\n")
+    return InvitationResponseResult(invitation_id=invitation_id, reviewer_id=inv["reviewer_id"],
+                                    manuscript_id=inv["manuscript_id"], status="withdrawn", changed=changed)
+
+
+@mcp.tool()
 def list_reviewer_invitations(reviewer_id: str) -> ReviewerInvitations:
     """One reviewer's own invitations with each manuscript's title, abstract and keywords (never its authors),
     newest first. For the reviewer portal."""

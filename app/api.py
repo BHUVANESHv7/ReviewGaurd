@@ -36,7 +36,7 @@ from app.expertise import panel as panel_optimizer
 from app.mcp_client import ToolError, Toolbox
 from app.observability import Tracer
 from app.schemas import (
-    ApproveRequest, ClarificationAnswer, CreateManuscript, DeclarationSubmit, DemoSwitch, DevClock, DevResponse, InvitationAnswer,
+    ApproveRequest, CaseAction, ClarificationAnswer, CreateManuscript, DeclarationSubmit, DemoSwitch, DevClock, DevResponse, InvitationAnswer,
     InvitationResponseResult, LoginRequest, NoticeAction, PanelRequest, Policy, RecordResponse, StartRun,
 )
 
@@ -431,6 +431,38 @@ async def reviewer_manuscript(request: Request):
     return JSONResponse(out)
 
 
+# ------------------------------------------------------- declaration cases (editors) --
+@handle
+async def declaration_queue(request: Request):
+    """Open and closed declaration cases (filter: ?status=awaiting_reviewer|awaiting_editor|escalated|...)."""
+    return JSONResponse(checks.queue(request.app.state.store, request.query_params.get("status") or None))
+
+
+@handle
+async def declaration_case(request: Request):
+    try:
+        return JSONResponse(checks.case_detail(request.app.state.store, request.path_params["cid"]))
+    except decl.DeclarationError as e:
+        raise _decl_error(e)
+
+
+@handle
+async def declaration_action(request: Request):
+    body = await _body(request, CaseAction)
+    store = request.app.state.store
+    settings = get_settings()
+    row = store.one("SELECT run_id FROM cases WHERE id=?", (request.path_params["cid"],))
+    p = decl.run_policy(store, row["run_id"] if row else None, settings)
+    try:
+        res = await checks.act(store, settings, auth.current_user(request), request.path_params["cid"], body.action,
+                               body.reason, p, body.message, body.correction.model_dump() if body.correction else None)
+    except decl.DeclarationError as e:
+        raise _decl_error(e)
+    except ToolError as e:
+        raise RunError(f"Could not complete the action: {e.message}", 502)
+    return JSONResponse(res)
+
+
 # ------------------------------------------------------------------ auth --
 @handle
 async def auth_login(request: Request):
@@ -662,6 +694,9 @@ routes = [
     Route("/api/auth/me", auth_me, methods=["GET"]),
     Route("/api/auth/demo-users", auth_demo_users, methods=["GET"]),
     Route("/api/auth/demo-switch", auth_demo_switch, methods=["POST"]),
+    Route("/api/declarations/cases", declaration_queue, methods=["GET"]),
+    Route("/api/declarations/cases/{cid}", declaration_case, methods=["GET"]),
+    Route("/api/declarations/cases/{cid}/actions", declaration_action, methods=["POST"]),
     Route("/api/reviewer/invitations", reviewer_invitations, methods=["GET"]),
     Route("/api/reviewer/invitations/{iid}", reviewer_invitation, methods=["GET"]),
     Route("/api/reviewer/invitations/{iid}/respond", reviewer_respond, methods=["POST"]),

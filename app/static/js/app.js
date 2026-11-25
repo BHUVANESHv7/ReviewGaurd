@@ -12,6 +12,7 @@ import * as policy from "./views/policy.js";
 import * as audit from "./views/audit.js";
 import * as login from "./views/login.js";
 import * as reviewer from "./views/reviewer.js";
+import * as declarations from "./views/declarations.js";
 
 // role: who may open the page (the server enforces the same rule on every API call).
 const ROUTES = [
@@ -25,6 +26,8 @@ const ROUTES = [
   { re: /^\/runs\/([^/]+)\/candidates\/(.+)$/, view: review, nav: "shortlist", title: "Reviewer dossier", names: ["id", "cid"] },
   { re: /^\/runs\/([^/]+)\/invitations$/, view: invitations, nav: "shortlist", title: "Invitations", names: ["id"] },
   { re: /^\/runs\/([^/]+)\/report$/, view: report, nav: "pipeline", title: "Run report", names: ["id"] },
+  { re: /^\/declarations$/, view: declarations, nav: "declarations", title: "Declarations" },
+  { re: /^\/declarations\/([^/]+)$/, view: declarations, nav: "declarations", title: "Declaration case", names: ["cid"] },
   { re: /^\/policy$/, view: policy, nav: "policy", title: "Policy" },
   { re: /^\/audit$/, view: audit, nav: "audit", title: "Audit log" },
 ];

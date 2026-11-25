@@ -161,6 +161,9 @@ verdict shows its evidence instead.
 | `POST /api/reviewer/invitations/{iid}/respond` | Reviewer: `{response: accepted \| declined}` for their own invitation (first answer wins) |
 | `POST /api/reviewer/invitations/{iid}/declaration` | Reviewer: `{answers: [{question_id, answer, details}], free_text}`; a new permanent version each time |
 | `POST /api/reviewer/invitations/{iid}/clarification` | Reviewer: `{event_id, response, explanation}` answers an open request about their own declaration |
+| `GET /api/declarations/cases[?status=]` | Editor: declaration cases (awaiting_reviewer, awaiting_editor, escalated, resolved, closed_conflict, closed_unresolved) |
+| `GET /api/declarations/cases/{cid}` | Editor: the case with every declaration version, results and evidence, events, verdict, correction notes |
+| `POST /api/declarations/cases/{cid}/actions` | Editor: `{action, reason, message?, correction?}`; actions `dismiss`, `request_clarification`, `confirm_conflict`, `mark_unresolved`, `escalate` |
 | `GET /api/reviewer/invitations/{iid}/manuscript` | Reviewer: the full manuscript once the declaration is cleared (403 before); no authors when double-blind |
 | `POST /api/runs/{rid}/panel` | Recompute the expertise panel: `{size, include, exclude}`; 422 when a CONFLICT reviewer is added |
 | `GET /api/runs/{rid}/followups` | Invitation statuses (`SENT` / `ACCEPTED` / `DECLINED` / `NO_RESPONSE`) and follow-up notices, as of the last check |
@@ -290,6 +293,24 @@ record, the relationship exists but should not count under the policy, relations
 short explanation. Answers are permanent and go to the editor's queue. In a **double-blind** journal nothing is
 sent automatically, since a paper title or DOI would point to the authors; the editor decides what, if anything,
 to ask.
+
+**Editor resolution** (Declarations, `#/declarations`). The queue lists cases as awaiting reviewer, awaiting editor
+or escalated. The case screen shows:
+- every declaration version;
+- each answer's status with its evidence;
+- the clarification exchange and the policy rule;
+- the reviewer's R1–R8 verdict, which a declaration never changes;
+- the full history.
+
+Only editors act, and **every action needs a written reason** (`min_reason_chars`):
+
+| Action | Effect |
+|---|---|
+| Dismiss | A data error, or a link that doesn't count under the policy. The reviewer becomes eligible if nothing else is open. An optional correction note (wrong identity, outdated record) is stored for the data team; author records are never edited automatically. |
+| Ask the reviewer | A neutral message goes back to the reviewer. Wording like "investigation" or "fraud" is refused. In a double-blind journal, a message naming an author, an affiliation, or the evidence's title or DOI is refused. |
+| Confirm conflict | Treated as CONFLICT. editorial-mcp `withdraw_invitation` withdraws the invitation with a neutral message, and a follow-up notice suggests the next suitable reviewer, who is still only invited when the editor clicks. |
+| Mark unresolved | The case closes and the reviewer stays ineligible. |
+| Escalate | Assigned to the editor-in-chief. After that, only a senior editor (`is_senior`) can act. |
 
 ## Invitation follow-up (48-hour rule)
 
@@ -466,13 +487,14 @@ drought-monitoring expert (drought 100, RAG 0) and a question-answering expert (
                                                                           │
                                                          send_invitations (idempotent) → END
         │ MCP over stdio (app/mcp_client.py: discovery, timeouts, retries, rate limit)
- authors-mcp (9 tools)                                editorial-mcp (6 tools)
+ authors-mcp (9 tools)                                editorial-mcp (8 tools)
    search_experts  (TF-IDF + BM25, RRF)                 get_reviewer_load
    find_authors · find_name_variants · get_author        send_invitation  (UNIQUE idempotency key)
    get_coauthors · get_affiliations                      list_invitations
    get_linked_records (record linkage)                   record_reviewer_response (with declaration)
    score_components (expertise coverage)                 record_invitation_response (accepted / declined)
    get_recent_similar_papers (possible competitor)       list_reviewer_responses
+                                                        list_reviewer_invitations · withdraw_invitation
         │
  SQLite: authors, works, authorships, institutions, affiliations, manuscripts, invitations, reviewer_responses,
          record_links, runs, checkpoints, conflict_reports, events (trace), llm_calls, tool_calls, audit_log,

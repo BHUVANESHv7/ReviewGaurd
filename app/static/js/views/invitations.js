@@ -14,6 +14,7 @@ const FU_STATUS = {
   ACCEPTED: { label: "Accepted", cls: "v-CLEAR", icon: "check" },
   DECLINED: { label: "Declined", cls: "v-CONFLICT", icon: "x" },
   NO_RESPONSE: { label: "No response", cls: "v-FLAG", icon: "hourglass" },
+  WITHDRAWN: { label: "Withdrawn", cls: "v-UNVERIFIED", icon: "x" },
 };
 const SUMMARY_ORDER = ["needs_attention", "data_gap", "not_reconciled", "consistent", "awaiting", "declined"];
 let itemSeq = 0;
