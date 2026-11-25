@@ -14,36 +14,38 @@ from app.schemas import Policy
 
 
 # ------------------------------------------------------------- comparison (phase 3) --
-async def gather_evidence(tb, store: Store, settings, inv, p: Policy, reviewer_id: str):
-    """Fresh evidence, through the same authors-mcp tools the Conflict Checker uses (get_author, get_coauthors,
-    get_affiliations, get_linked_records) and the same manuscript-author resolution. Not the old report: data may
-    have changed since selection (a new paper, a new record link)."""
+async def manuscript_side(tb, store: Store, settings, p: Policy, manuscript: dict, run_id: str | None) -> dict:
+    """The manuscript's authors, resolved fresh as the Conflict Checker does (ORCID / email / name, plus records
+    linked to them as the same person). Returns {authors, unresolved, failures}."""
     from app.agents import conflict_checker
     from app.agents.base import RunContext
-    from app.conflict.declarations import Evidence
-    from app.graph.workflow import load_manuscript_row
     from app.llm import LLMClient
     from app.mcp_client import ToolError
     from app.observability import Tracer
-    from app.schemas import AffiliationsResult, AuthorRecord, CoauthorsResult, LinkedRecordsResult
-
-    tracer = Tracer(store, inv.run_id or "declarations")
-    ctx = RunContext(run_id=inv.run_id or "declarations", store=store, tracer=tracer, toolbox=tb,
+    tracer = Tracer(store, run_id or "declarations")
+    ctx = RunContext(run_id=run_id or "declarations", store=store, tracer=tracer, toolbox=tb,
                      llm=LLMClient(tracer, [], settings), policy=p, settings=settings)
-    manuscript = load_manuscript_row(store, inv.manuscript_id)
-    failures: list[str] = []
-    authors, unresolved = [], []
+    out: dict = {"authors": [], "unresolved": [], "failures": []}
     try:
         ms, _ = await conflict_checker.resolve_manuscript_authors(ctx, manuscript)
-        unresolved = list(ms.unresolved_authors)
+        out["unresolved"] = list(ms.unresolved_authors)
         for a in ms.authors:
-            authors.append({"author_id": a.author_id, "name": a.name, "owner_name": a.owner_name,
-                            "via_id": a.via_id, "link_strength": a.link.strength if a.link else None,
-                            "affiliations": [{"institution_id": x.institution_id, "name": x.name,
-                                              "start_year": x.start_year, "end_year": x.end_year}
-                                             for x in a.affiliations]})
+            out["authors"].append({"author_id": a.author_id, "name": a.name, "owner_name": a.owner_name,
+                                   "via_id": a.via_id, "link_strength": a.link.strength if a.link else None,
+                                   "affiliations": [{"institution_id": x.institution_id, "name": x.name,
+                                                     "start_year": x.start_year, "end_year": x.end_year}
+                                                    for x in a.affiliations]})
     except ToolError as e:
-        failures.append(f"the manuscript authors could not be looked up ({e.message})")
+        out["failures"].append(f"the manuscript authors could not be looked up ({e.message})")
+    return out
+
+
+async def reviewer_side(tb, reviewer_id: str) -> dict:
+    """The reviewer's record, co-authors and affiliations, and those of records linked to them, fresh through
+    authors-mcp (get_author, get_linked_records, get_coauthors, get_affiliations)."""
+    from app.mcp_client import ToolError
+    from app.schemas import AffiliationsResult, AuthorRecord, CoauthorsResult, LinkedRecordsResult
+    failures: list[str] = []
 
     async def call(tool, args, model):
         try:
@@ -73,10 +75,26 @@ async def gather_evidence(tb, store: Store, settings, inv, p: Policy, reviewer_i
         else:
             affs += [{"institution_id": x.institution_id, "name": x.name, "start_year": x.start_year,
                       "end_year": x.end_year, "via_record": via, "link_strength": strength} for x in af.affiliations]
-    return Evidence(reviewer_id=reviewer_id, submitted_year=manuscript["submitted_year"],
-                    coauthor_links=links if links_ok else None, affiliations=affs if affs_ok else None,
-                    authors=authors, unresolved_authors=unresolved,
-                    identity_ambiguous=bool(rec and rec.same_name_ids and not rec.orcid), failures=failures)
+    return {"links": links if links_ok else None, "affiliations": affs if affs_ok else None,
+            "ambiguous": bool(rec and rec.same_name_ids and not rec.orcid), "failures": failures}
+
+
+def evidence_from(reviewer_id: str, submitted_year: int, ms_side: dict, rv_side: dict):
+    from app.conflict.declarations import Evidence
+    return Evidence(reviewer_id=reviewer_id, submitted_year=submitted_year, coauthor_links=rv_side["links"],
+                    affiliations=rv_side["affiliations"], authors=ms_side["authors"],
+                    unresolved_authors=ms_side["unresolved"], identity_ambiguous=rv_side["ambiguous"],
+                    failures=ms_side["failures"] + rv_side["failures"])
+
+
+async def gather_evidence(tb, store: Store, settings, inv, p: Policy, reviewer_id: str):
+    """Fresh evidence, through the same authors-mcp tools the Conflict Checker uses (get_author, get_coauthors,
+    get_affiliations, get_linked_records) and the same manuscript-author resolution. Not the old report: data may
+    have changed since selection (a new paper, a new record link)."""
+    from app.graph.workflow import load_manuscript_row
+    manuscript = load_manuscript_row(store, inv.manuscript_id)
+    ms_side = await manuscript_side(tb, store, settings, p, manuscript, inv.run_id)
+    return evidence_from(reviewer_id, manuscript["submitted_year"], ms_side, await reviewer_side(tb, reviewer_id))
 
 
 def store_result(store: Store, declaration_id: str, items: list[dict], opens: bool, now: float) -> str:

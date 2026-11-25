@@ -118,8 +118,14 @@ def test_a_reviewer_sees_only_their_own_invitations(env, live):
     assert len(mine) == 1 and len(theirs) == 1 and mine[0]["invitation_id"] != theirs[0]["invitation_id"]
     assert r1.get(f"{live}/api/reviewer/invitations/{mine[0]['invitation_id']}").status_code == 200
     assert r1.get(f"{live}/api/reviewer/invitations/{theirs[0]['invitation_id']}").status_code == 404
-    body = r1.get(f"{live}/api/reviewer/invitations/{mine[0]['invitation_id']}").text
-    assert "authors" not in body and "verdict" not in body and "shortlist" not in body
+    res = r1.get(f"{live}/api/reviewer/invitations/{mine[0]['invitation_id']}")
+    body = res.text
+    assert "authors" not in res.json()["invitation"]  # no author list for the reviewer
+    import sqlite3
+    from app.config import get_settings
+    names = [n for (n,) in sqlite3.connect(str(get_settings().db_path)).execute(
+        "SELECT name FROM manuscript_authors WHERE manuscript_id='MS-001'")]
+    assert not any(n in body for n in names) and '"verdict"' not in body and "shortlist" not in body
 
 
 def test_logout_ends_the_session(live):

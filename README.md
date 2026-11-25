@@ -312,6 +312,47 @@ Only editors act, and **every action needs a written reason** (`min_reason_chars
 | Mark unresolved | The case closes and the reviewer stays ineligible. |
 | Escalate | Assigned to the editor-in-chief. After that, only a senior editor (`is_senior`) can act. |
 
+**Audit trail.** Every step is written to the audit log with a timestamp and the signed-in user:
+- `declaration_submitted` and `declaration_checked` (detection);
+- `case_opened`;
+- `clarification_requested` and `clarification_response`;
+- each editor action (`case_dismiss`, `case_confirm_conflict`, `case_request_clarification`, `case_mark_unresolved`,
+  `case_escalate`, with the reason and whether a senior editor acted);
+- `data_correction_noted`.
+
+The audit log records that something was declared, not what. The case screen shows the full event history.
+
+**Simulation** (`python -m eval.simulate_declarations --seeds 42,7,99`, report in
+`reports/declarations_simulation.md`). The realistic world is generated afresh per seed, and the generator's
+latent truth (true co-authorships with true years, careers, advisors) is the ground truth. Per manuscript,
+reviewers relevant to it answer the questions in one of four ways:
+- honest: declares every true link;
+- forgetful: declares each true link with probability 0.5;
+- concealing: says No to everything;
+- wrong identity: their account points to a namesake's record.
+
+The comparison sees only the noisy database through authors-mcp. Results, run once with nothing tuned:
+
+| Seed | Reviewers | Undeclared true links caught | Unseen relations surfaced | False discrepancies (data noise) | Wrong-identity cases | Cases per manuscript |
+|---|---|---|---|---|---|---|
+| 42 | 420 | 101/106 (95.3%) | 3/6 | 0/501 (0.0%) | 33/60 | 3.10 |
+| 7 | 420 | 107/118 (90.7%) | 2/5 | 0/479 (0.0%) | 37/60 | 3.47 |
+| 99 | 420 | 113/115 (98.3%) | 1/4 | 2/489 (0.4%) | 33/60 | 3.53 |
+
+How to read it:
+- **Caught** means a "No" where the truth is "Yes" came out as DISCREPANCY or REQUIRES_REVIEW: 321 of 339 across
+  the three seeds. Of the other 18, 17 came out UNVERIFIED (identity ambiguous or data missing), which also opens
+  a case, so 338 of 339 undeclared true links reached the editor.
+- **False discrepancies** are truthful "No" answers the data contradicts: 2 in about 1,470.
+- **Unseen relations** (advisor/student, which no rule can see) depend on the reviewer saying Yes. Honest
+  reviewers always surface them; forgetful and concealing ones don't. The count measures declaring, not detection.
+- **Wrong identity:** about 57% of accounts pointing at a namesake's record led to a case. When the namesake has no
+  link to the authors and the reviewer truthfully says No, nothing differs and the mismatch stays invisible.
+- **Workload:** about 3.4 cases per manuscript. The sample over-represents reviewers with a true link (3 of 6 per
+  manuscript are drawn from them, so every kind meets some), so real journals, which mostly invite CLEAR
+  reviewers, would see fewer. Honest reviewers open cases too (101 of 360): a Yes to a question the data can't
+  check, or data that can't confirm a No.
+
 ## Invitation follow-up (48-hour rule)
 
 Reviewers who don't reply leave the editor waiting; good practice is to decline within 48 hours. ReviewGuard
@@ -730,14 +771,16 @@ show that real-world author data is clean.
 ```
 app/            api.py, jobs.py, reconciliation.py, config.py, db.py, schemas.py, text.py, llm.py, mcp_client.py,
                 observability.py, linkage.py (record linkage), privacy.py (LLM data sharing),
-                followups.py + clock.py (invitation follow-up)
+                followups.py + clock.py (invitation follow-up), auth.py (sign-in, roles), portal.py (reviewer
+                portal), declaration_service.py + declaration_checks.py (Declaration Reconciliation 2.0)
   expertise/    coverage.py (component x reviewer matrix), panel.py (complementary panel, set cover)
   agents/       topic_extractor, candidate_finder, conflict_checker, invitation_ranker
-  conflict/     rules.py (R1-R8), reconcile.py, coverage.py, policy.py
+  conflict/     rules.py (R1-R8), reconcile.py, coverage.py, policy.py, declarations.py (comparison engine)
   graph/        engine.py (runtime), workflow.py (nodes and edges)
   static/       index.html, css/app.css, js/ (app.js router, api.js, util.js, views/)
 mcp_servers/    authors_mcp/ (server + expertise index), editorial_mcp/, faults.py
-data/           generate_sample.py (builds the dataset), realistic.py, realistic_vocab.py, realistic_replies.py,
+eval/           simulate_declarations.py (Declaration Reconciliation 2.0 simulation on the latent truth)
+data/           generate_sample.py (builds the dataset), seed_users.py (demo accounts), realistic.py, realistic_vocab.py, realistic_replies.py,
                 oracle.py,
                 link_records.py (record-linkage job), ingest_openalex.py, ground_truth.json
 config/         policy.yaml
@@ -745,6 +788,7 @@ scripts/        run_demo.py, evaluate.py, ui_screenshots.py
 tests/          fixtures/ (planted test data + ground truth), test_rules, test_llm, test_mcp, test_workflow, test_api, test_ui_backend, test_reconcile,
                 test_responses, test_reconciliation_service, test_coverage, test_config, test_realistic,
                 test_injection, test_name_variants, test_linkage, test_expertise_coverage, test_competitor,
-                test_privacy, test_followups
+                test_privacy, test_followups, test_auth, test_declaration_form, test_declaration_checks,
+                test_declaration_clarify, test_declaration_editor, test_declaration_audit
 reports/        evaluation.md / .json, evaluation_realistic.md / .json (+ _notes.md, the hand-written reading)
 ```

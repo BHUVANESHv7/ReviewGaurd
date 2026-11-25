@@ -1,0 +1,218 @@
+[
+  {
+    "seed": 42,
+    "manuscripts": 60,
+    "seconds": 107.9,
+    "summary": {
+      "undeclared_true_links": 106,
+      "caught": 101,
+      "caught_rate": 0.953,
+      "unseen_relations": 6,
+      "unseen_surfaced": 3,
+      "no_answers_where_truth_is_no": 501,
+      "false_discrepancies": 0,
+      "false_discrepancy_rate": 0.0,
+      "wrong_identity_cases": "33/60",
+      "cases_per_manuscript": 3.1,
+      "reviewers": 420
+    },
+    "per_kind": {
+      "honest": {
+        "reviewers": 120,
+        "cases": 29,
+        "undeclared_true_links": 0,
+        "caught": 0,
+        "caught_rate": null,
+        "undeclared_unverified": 0,
+        "no_answers_where_truth_is_no": 167,
+        "false_discrepancies": 0,
+        "false_discrepancy_rate": 0.0,
+        "true_unseen_relations": 2,
+        "unseen_surfaced": 2
+      },
+      "forgetful": {
+        "reviewers": 120,
+        "cases": 47,
+        "undeclared_true_links": 25,
+        "caught": 23,
+        "caught_rate": 0.92,
+        "undeclared_unverified": 2,
+        "no_answers_where_truth_is_no": 175,
+        "false_discrepancies": 0,
+        "false_discrepancy_rate": 0.0,
+        "true_unseen_relations": 1,
+        "unseen_surfaced": 1
+      },
+      "concealing": {
+        "reviewers": 120,
+        "cases": 77,
+        "undeclared_true_links": 81,
+        "caught": 78,
+        "caught_rate": 0.963,
+        "undeclared_unverified": 3,
+        "no_answers_where_truth_is_no": 159,
+        "false_discrepancies": 0,
+        "false_discrepancy_rate": 0.0,
+        "true_unseen_relations": 3,
+        "unseen_surfaced": 0
+      },
+      "wrong_identity": {
+        "reviewers": 60,
+        "cases": 33,
+        "undeclared_true_links": 0,
+        "caught": 0,
+        "caught_rate": null,
+        "undeclared_unverified": 0,
+        "no_answers_where_truth_is_no": 112,
+        "false_discrepancies": 3,
+        "false_discrepancy_rate": 0.027,
+        "true_unseen_relations": 0,
+        "unseen_surfaced": 0
+      }
+    }
+  },
+  {
+    "seed": 7,
+    "manuscripts": 60,
+    "seconds": 214.6,
+    "summary": {
+      "undeclared_true_links": 118,
+      "caught": 107,
+      "caught_rate": 0.907,
+      "unseen_relations": 5,
+      "unseen_surfaced": 2,
+      "no_answers_where_truth_is_no": 479,
+      "false_discrepancies": 0,
+      "false_discrepancy_rate": 0.0,
+      "wrong_identity_cases": "37/60",
+      "cases_per_manuscript": 3.47,
+      "reviewers": 420
+    },
+    "per_kind": {
+      "honest": {
+        "reviewers": 120,
+        "cases": 35,
+        "undeclared_true_links": 0,
+        "caught": 0,
+        "caught_rate": null,
+        "undeclared_unverified": 0,
+        "no_answers_where_truth_is_no": 160,
+        "false_discrepancies": 0,
+        "false_discrepancy_rate": 0.0,
+        "true_unseen_relations": 1,
+        "unseen_surfaced": 1
+      },
+      "forgetful": {
+        "reviewers": 120,
+        "cases": 56,
+        "undeclared_true_links": 38,
+        "caught": 33,
+        "caught_rate": 0.868,
+        "undeclared_unverified": 5,
+        "no_answers_where_truth_is_no": 159,
+        "false_discrepancies": 0,
+        "false_discrepancy_rate": 0.0,
+        "true_unseen_relations": 2,
+        "unseen_surfaced": 1
+      },
+      "concealing": {
+        "reviewers": 120,
+        "cases": 80,
+        "undeclared_true_links": 80,
+        "caught": 74,
+        "caught_rate": 0.925,
+        "undeclared_unverified": 5,
+        "no_answers_where_truth_is_no": 160,
+        "false_discrepancies": 0,
+        "false_discrepancy_rate": 0.0,
+        "true_unseen_relations": 2,
+        "unseen_surfaced": 0
+      },
+      "wrong_identity": {
+        "reviewers": 60,
+        "cases": 37,
+        "undeclared_true_links": 0,
+        "caught": 0,
+        "caught_rate": null,
+        "undeclared_unverified": 0,
+        "no_answers_where_truth_is_no": 111,
+        "false_discrepancies": 4,
+        "false_discrepancy_rate": 0.036,
+        "true_unseen_relations": 0,
+        "unseen_surfaced": 0
+      }
+    }
+  },
+  {
+    "seed": 99,
+    "manuscripts": 60,
+    "seconds": 141.0,
+    "summary": {
+      "undeclared_true_links": 115,
+      "caught": 113,
+      "caught_rate": 0.983,
+      "unseen_relations": 4,
+      "unseen_surfaced": 1,
+      "no_answers_where_truth_is_no": 489,
+      "false_discrepancies": 2,
+      "false_discrepancy_rate": 0.004,
+      "wrong_identity_cases": "33/60",
+      "cases_per_manuscript": 3.53,
+      "reviewers": 420
+    },
+    "per_kind": {
+      "honest": {
+        "reviewers": 120,
+        "cases": 37,
+        "undeclared_true_links": 0,
+        "caught": 0,
+        "caught_rate": null,
+        "undeclared_unverified": 0,
+        "no_answers_where_truth_is_no": 167,
+        "false_discrepancies": 0,
+        "false_discrepancy_rate": 0.0,
+        "true_unseen_relations": 0,
+        "unseen_surfaced": 0
+      },
+      "forgetful": {
+        "reviewers": 120,
+        "cases": 59,
+        "undeclared_true_links": 36,
+        "caught": 36,
+        "caught_rate": 1.0,
+        "undeclared_unverified": 0,
+        "no_answers_where_truth_is_no": 161,
+        "false_discrepancies": 1,
+        "false_discrepancy_rate": 0.006,
+        "true_unseen_relations": 1,
+        "unseen_surfaced": 1
+      },
+      "concealing": {
+        "reviewers": 120,
+        "cases": 83,
+        "undeclared_true_links": 79,
+        "caught": 77,
+        "caught_rate": 0.975,
+        "undeclared_unverified": 2,
+        "no_answers_where_truth_is_no": 161,
+        "false_discrepancies": 1,
+        "false_discrepancy_rate": 0.006,
+        "true_unseen_relations": 3,
+        "unseen_surfaced": 0
+      },
+      "wrong_identity": {
+        "reviewers": 60,
+        "cases": 33,
+        "undeclared_true_links": 0,
+        "caught": 0,
+        "caught_rate": null,
+        "undeclared_unverified": 0,
+        "no_answers_where_truth_is_no": 115,
+        "false_discrepancies": 1,
+        "false_discrepancy_rate": 0.009,
+        "true_unseen_relations": 0,
+        "unseen_surfaced": 0
+      }
+    }
+  }
+]
