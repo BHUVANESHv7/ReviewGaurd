@@ -27,7 +27,9 @@ ROLES = ("editor", "reviewer", "author")
 COOKIE = "rg_session"
 SESSION_HOURS = 12
 _SCRYPT = {"n": 2 ** 14, "r": 8, "p": 1, "dklen": 32}
-PUBLIC = {"/api/health", "/api/auth/login", "/api/auth/me"}  # /me answers {"user": null} when signed out
+# /me answers {"user": null} when signed out. The demo endpoints answer 404 unless RG_DEMO_MODE=1 (one-click demo
+# sign-in on the login page); they never exist in a normal deployment.
+PUBLIC = {"/api/health", "/api/auth/login", "/api/auth/me", "/api/auth/demo-users", "/api/auth/demo-switch"}
 
 
 class AuthError(Exception):

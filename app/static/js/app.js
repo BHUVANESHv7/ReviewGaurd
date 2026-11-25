@@ -34,6 +34,7 @@ const ROUTES = [
 
 const main = document.getElementById("main");
 let me = null; // { user, demo_mode }
+let demoMode = false;
 const home = () => (me?.user?.role === "reviewer" ? "#/my" : "#/queue");
 let current = null; // { route, key, instance, cleanups }
 let lastPath = null; // popstate and hashchange both fire for hash links; route once per path
@@ -174,7 +175,7 @@ function showLogin(message = "") {
   document.body.dataset.role = "";
   document.body.classList.add("signed-out");
   document.title = "Sign in · ReviewGuard";
-  login.render({ main, message, onSignedIn: (res) => { me = res; showSignedIn(); } });
+  login.render({ main, message, demoMode, onSignedIn: (res) => { me = { demo_mode: demoMode, ...res }; showSignedIn(); } });
 }
 
 document.addEventListener("click", async (e) => {
@@ -194,4 +195,7 @@ window.addEventListener("rg:signed-out", () => { if (me) showLogin("Your session
 
 hydrateIcons(document);
 updateRunLinks();
-api.me().then((res) => { if (res.user) { me = res; showSignedIn(); } else showLogin(); }).catch(() => showLogin());
+api.me().then((res) => {
+  demoMode = Boolean(res.demo_mode);
+  if (res.user) { me = res; showSignedIn(); } else showLogin();
+}).catch(() => showLogin());

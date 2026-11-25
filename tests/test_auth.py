@@ -81,7 +81,7 @@ def test_accounts_need_valid_role_link_and_password(env):
 def test_unauthenticated_requests_are_rejected(live):
     assert requests.get(live + "/api/health").status_code == 200
     for method, path in (("get", "/api/manuscripts"), ("post", "/api/runs"), ("get", "/api/audit"),
-                         ("get", "/api/reviewer/invitations"), ("put", "/api/policy"), ("get", "/api/auth/demo-users")):
+                         ("get", "/api/reviewer/invitations"), ("put", "/api/policy")):
         assert getattr(requests, method)(live + path, json={}).status_code == 401, path
     assert requests.get(live + "/api/auth/me").json()["user"] is None  # public, but tells you nothing
     assert requests.post(live + "/api/auth/login", json={"username": "editor@test", "password": "nope"}).status_code == 401
@@ -136,6 +136,8 @@ def test_logout_ends_the_session(live):
 
 
 def test_demo_switch_only_in_demo_mode(live):
+    assert requests.get(live + "/api/auth/demo-users").status_code == 404  # does not exist outside demo mode
+    assert requests.post(live + "/api/auth/demo-switch", json={"username": "editor@demo"}).status_code == 404
     s = login_session(live)
     assert s.post(live + "/api/auth/demo-switch", json={"username": "editor@demo"}).status_code == 404
     assert s.get(live + "/api/auth/demo-users").status_code == 404

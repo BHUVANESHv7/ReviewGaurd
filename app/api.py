@@ -494,7 +494,7 @@ async def auth_me(request: Request):
 
 @handle
 async def auth_demo_users(request: Request):
-    """Demo mode only: the seeded demo users, for the role switcher."""
+    """Demo mode only: the seeded demo users (never passwords), for the login buttons and the role switcher."""
     _demo_only()
     rows = request.app.state.store.query("SELECT * FROM users WHERE username LIKE '%@demo' ORDER BY role, username")
     return JSONResponse([auth.public_user(r) for r in rows])
@@ -502,7 +502,8 @@ async def auth_demo_users(request: Request):
 
 @handle
 async def auth_demo_switch(request: Request):
-    """Demo mode only: become another seeded demo user without a password (one person shows both sides)."""
+    """Demo mode only: sign in as (or switch to) a seeded demo user without a password, so one person can show
+    both sides. Outside demo mode this endpoint does not exist (404)."""
     _demo_only()
     body = await _body(request, DemoSwitch)
     row = request.app.state.store.one("SELECT * FROM users WHERE username = ? AND username LIKE '%@demo'",
