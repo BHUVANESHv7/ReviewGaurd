@@ -166,6 +166,7 @@ verdict shows its evidence instead.
 | `POST /api/declarations/cases/{cid}/actions` | Editor: `{action, reason, message?, correction?}`; actions `dismiss`, `request_clarification`, `confirm_conflict`, `mark_unresolved`, `escalate` |
 | `GET /api/reviewer/invitations/{iid}/manuscript` | Reviewer: the full manuscript once the declaration is cleared (403 before); no authors when double-blind |
 | `POST /api/manuscripts/{mid}/consent` | Editor: `{ai_consent: granted \| refused \| not_asked, note}` records the author's decision (or a withdrawal); `GET /api/manuscripts/{mid}` returns `ai_consent` and its history |
+| `GET /api/runs/{rid}/send-checklist?selection=` | Editor: the checklist for `{"reviewer_ids", "override_ids", "justifications"}` (JSON): each item `pass`/`fail` with a reason and a fix link. `POST .../approve` re-runs it and answers 409 with the failing items |
 | `POST /api/runs/{rid}/topics` | Editor: `{topics, keywords, components}` confirms (and may edit) the extracted topics while the run is `awaiting_topics`; 422 on invalid input, 409 when not paused |
 | `POST /api/runs/{rid}/panel` | Recompute the expertise panel: `{size, include, exclude}`; 422 when a CONFLICT reviewer is added |
 | `GET /api/runs/{rid}/followups` | Invitation statuses (`SENT` / `ACCEPTED` / `DECLINED` / `NO_RESPONSE`) and follow-up notices, as of the last check |
@@ -450,6 +451,34 @@ RG_OPENAI_MODEL=llama3.1
 ```
 
 The screen then says "→ OpenAI-compatible at localhost".
+
+## Send checklist: nothing is sent until everything is in place
+
+Before invitations go out, the same checklist (`app/send_checklist.py`) is evaluated for the editor's selection:
+
+| Item | Passes when |
+|---|---|
+| All vetted | every selected reviewer has a completed conflict check (no failed lookup) |
+| No CONFLICT selected | — |
+| No UNVERIFIED selected | even with an override: data missing or ambiguous is never sent |
+| FLAG overrides justified | every selected FLAG has an editor override with a written reason |
+| Workload re-checked now | `get_reviewer_load` at send time: nobody is now at or over the review limit |
+| No duplicates | nobody selected is already invited for this manuscript |
+| Count within policy | at least `min_per_manuscript` selected, and active invitations stay within `max_per_manuscript` |
+| No open declaration cases | no selected reviewer has an open Declaration Reconciliation case |
+| Topics confirmed | only when `topics.require_confirmation` is on: an editor confirmed the topics |
+
+The approve screen shows the items with ✓ and ✗, a reason and a **Fix** link for each failing one. **Approve &
+send** stays disabled until all pass. The guard is on the server: the approve/send endpoint re-runs the
+checklist itself and answers **409** with the failing items, sending nothing, so calling the API directly can't
+skip it. Each decision is audited (`send_checklist`, allowed or not, with the failing items). Exactly-once sending
+is unchanged.
+
+```yaml
+invitations:
+  min_per_manuscript: 1
+  max_per_manuscript: 5
+```
 
 ## Editor confirms the topics before the reviewer search
 

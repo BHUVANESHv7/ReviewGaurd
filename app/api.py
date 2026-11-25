@@ -30,7 +30,7 @@ from app.db import Store
 from app import reconciliation
 from app.jobs import JobManager, RunError, run_view
 from app.observability import run_report, setup_logging
-from app import auth, consent, declaration_checks as checks, declaration_service as decl, followups, portal
+from app import auth, consent, send_checklist, declaration_checks as checks, declaration_service as decl, followups, portal
 from app.clock import Clock, DemoModeOff
 from app.expertise import panel as panel_optimizer
 from app.mcp_client import ToolError, Toolbox
@@ -306,6 +306,21 @@ async def approve_run(request: Request):
     rid = request.path_params["rid"]
     body = (await _body(request, ApproveRequest)).model_copy(update={"editor": _actor(request)})
     jobs: JobManager = request.app.state.jobs
+    missing = body.justification_errors()
+    if missing:  # the same 422 as before for a missing written reason
+        raise RunError(json.dumps(missing), 422)
+    # Check 3: the send re-runs the completeness checklist itself; any failing item blocks it, nothing is sent
+    store = request.app.state.store
+    if not store.one("SELECT 1 FROM runs WHERE id=?", (rid,)):
+        raise RunError(f"run {rid} not found", 404)
+    res = await send_checklist.checklist(store, get_settings(), rid, body.reviewer_ids, body.override_ids,
+                                         body.justifications)
+    store.audit(_actor(request), "send_checklist", {"run_id": rid, "allowed": res["ok"],
+                                                    "reviewer_ids": body.reviewer_ids,
+                                                    "failing": [i["id"] for i in res["failing"]]})
+    if not res["ok"]:
+        return JSONResponse({"error": "Not sent: " + send_checklist.summary(res), "details": res["failing"],
+                             "checklist": res["items"]}, status_code=409)
     jobs.approve(rid, body)
     jobs.start(rid)
     return JSONResponse({"run_id": rid, "status": "pending"}, status_code=202)
@@ -639,6 +654,22 @@ async def confirm_topics(request: Request):
 
 
 @handle
+async def get_send_checklist(request: Request):
+    """The completeness checklist for a selection (?selection={"reviewer_ids": [...], "override_ids": [...],
+    "justifications": {...}}). The send endpoint re-runs the same checks itself."""
+    rid = request.path_params["rid"]
+    store = request.app.state.store
+    if not store.one("SELECT 1 FROM runs WHERE id=?", (rid,)):
+        raise RunError(f"run {rid} not found", 404)
+    try:
+        sel = json.loads(request.query_params.get("selection") or "{}")
+        ids, ov, just = list(sel.get("reviewer_ids", [])), list(sel.get("override_ids", [])), dict(sel.get("justifications", {}))
+    except (ValueError, TypeError, AttributeError):
+        raise RunError("selection must be JSON: {reviewer_ids, override_ids, justifications}", 400)
+    return JSONResponse(await send_checklist.checklist(store, get_settings(), rid, ids, ov, just))
+
+
+@handle
 async def resume_run(request: Request):
     rid = request.path_params["rid"]
     jobs: JobManager = request.app.state.jobs
@@ -742,6 +773,7 @@ routes = [
     Route("/api/runs/{rid}/approve", approve_run, methods=["POST"]),
     Route("/api/runs/{rid}/resume", resume_run, methods=["POST"]),
     Route("/api/runs/{rid}/topics", confirm_topics, methods=["POST"]),
+    Route("/api/runs/{rid}/send-checklist", get_send_checklist, methods=["GET"]),
     Route("/api/runs/{rid}/panel", expertise_panel, methods=["POST"]),
     Route("/api/runs/{rid}/followups", followup_view, methods=["GET"]),
     Route("/api/runs/{rid}/followups/check", followup_check, methods=["POST"]),

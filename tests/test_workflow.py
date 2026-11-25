@@ -188,6 +188,9 @@ class ReasonLLM(Provider):
 
 
 def test_with_llm_provider_tokens_cost_and_no_invented_candidates(env):
+    from app import consent
+    from app.db import Store
+    consent.record(Store(get_settings().db_path), "MS-001", "granted", "test")  # the author agreed to LLM use
     store, _, rid, v = run_to_gate(env, providers=[ReasonLLM()])
     assert v["topics_provider"] == "fake"
     assert all(s["reason"].startswith("Expert reason") for s in v["shortlist"])

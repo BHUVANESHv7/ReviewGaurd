@@ -31,6 +31,8 @@ class InvitationsPolicy(BaseModel):
     response_window_hours: int = Field(48, ge=1, le=720)
     check_interval_minutes: int = Field(15, ge=1, le=1440)
     suggest_next_on_decline: bool = True
+    min_per_manuscript: int = Field(1, ge=1, le=20)  # send checklist: reviewers per approval, at least
+    max_per_manuscript: int = Field(5, ge=1, le=20)  # active invitations per manuscript (sent + accepted), at most
 
 
 class DeclarationQuestion(BaseModel):

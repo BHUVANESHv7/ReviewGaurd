@@ -56,6 +56,8 @@ invitations:
   response_window_hours: 48
   check_interval_minutes: 15
   suggest_next_on_decline: true
+  min_per_manuscript: 1   # send checklist: select at least this many reviewers
+  max_per_manuscript: 5   # active invitations (sent + accepted) per manuscript, at most
 
 # Declaration Reconciliation 2.0: after accepting, reviewers answer these questions before they get the full
 # manuscript. Answers to checkable questions are compared with independent evidence (co-authorship, institutions);

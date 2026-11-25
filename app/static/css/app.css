@@ -674,3 +674,11 @@ body.signed-out main { margin-left: 0; max-width: none; }
 .timeline li { border-left: 2px solid var(--line); padding-left: 10px; }
 .nav-short { display: none; }
 @media (max-width: 1024px) { .side-nav .nav-long { display: none; } .side-nav .nav-short { display: inline; } }
+
+/* ------------------------------------------------------------- send checklist --- */
+.send-checklist summary { cursor: pointer; }
+.send-checklist ul { margin-top: 6px; max-height: 40vh; overflow: auto; }
+.send-checklist li { font-size: 12px; line-height: 17px; }
+.send-checklist .check-pass > span:first-child { color: var(--clear); font-weight: 700; }
+.send-checklist .check-fail > span:first-child { color: var(--conflict); font-weight: 700; }
+.approve-bar .send-check { flex-basis: 100%; }

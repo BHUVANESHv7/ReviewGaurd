@@ -334,6 +334,7 @@ export async function render(ctx) {
             <input class="input" id="ed-note" placeholder="Note for the audit log (optional)" maxlength="1000"></div>
         </div>
         <div class="err" id="bar-err" aria-live="polite"></div>
+        <div class="send-check" id="bar-check" aria-live="polite"></div>
         <button class="btn btn-primary btn-lg" type="button" id="approve-btn">${icon("send")}<span><span class="hide-mobile">Approve &amp; send invitations</span><span class="show-mobile">Approve &amp; send</span>
           (<span id="approve-count">0</span>)</span></button>
       </div></div>` : ""}`);
@@ -351,16 +352,62 @@ export async function render(ctx) {
     hydrateIcons(main);
   }
 
+  // Send checklist (Check 3): fetched for the current selection; the Send button stays disabled until every item
+  // passes. The server re-runs the same checks on send, so this is guidance, not the guard.
+  let checkTimer = null;
+  let checkSeq = 0;
+  let checkOk = false;
+  function selectionBody() {
+    const s = selection.get(rid);
+    const { ids, overrides } = summary();
+    return { reviewer_ids: ids, override_ids: overrides,
+             justifications: Object.fromEntries(overrides.map((id) => [id, (s.just[id] || "").trim()])) };
+  }
+  function drawChecklist(res) {
+    const box = main.querySelector("#bar-check");
+    if (!box) return;
+    mount(box, html`<details class="send-checklist" ${res.ok ? "" : "open"}>
+      <summary class="body-sm">${res.ok ? html`${icon("checkCircle")} Send checklist: all ${res.items.length} items pass`
+        : html`${icon("triangle")} Send checklist: ${res.failing.length} item(s) to fix`}</summary>
+      <ul class="plain">${res.items.map((i) => html`<li class="check-${i.status}"><span aria-hidden="true">${i.status === "pass" ? "✓" : "✗"}</span>
+        <strong>${i.label}</strong> <span class="muted">${i.reason}</span>
+        ${i.fix ? html` <a class="btn-link" href="${i.fix}">Fix</a>` : ""}</li>`)}</ul></details>`);
+    hydrateIcons(box);
+  }
+  function refreshChecklist() {
+    clearTimeout(checkTimer);
+    checkTimer = setTimeout(async () => {
+      const seq = ++checkSeq;
+      const body = selectionBody();
+      if (!body.reviewer_ids.length) { checkOk = false; mount(main.querySelector("#bar-check") || document.createElement("div"), ""); applyBtn(); return; }
+      try {
+        const res = await api.sendChecklist(rid, body);
+        if (seq !== checkSeq) return;
+        checkOk = res.ok;
+        drawChecklist(res);
+      } catch (e) { checkOk = false; }
+      applyBtn();
+    }, 300);
+  }
+  function applyBtn() {
+    const btn = main.querySelector("#approve-btn");
+    if (!btn) return;
+    const { ids, missing } = summary();
+    btn.disabled = !ids.length || missing.length > 0 || !checkOk;
+    btn.title = !ids.length ? "Select at least one reviewer" : missing.length ? "Every override needs a justification"
+      : !checkOk ? "Every item of the send checklist must pass" : "";
+  }
+
   function updateBar() {
     const sum = main.querySelector("#bar-sum");
     if (!sum) return;
     const { ids, overrides, missing } = summary();
     mount(sum, html`${plural(ids.length, "reviewer")} selected<small>${plural(overrides.length, "override")}${missing.length
       ? ` · ${missing.length} missing justification` : ""}</small>`);
-    const btn = main.querySelector("#approve-btn");
-    btn.disabled = !ids.length || missing.length > 0;
-    btn.title = !ids.length ? "Select at least one reviewer" : missing.length ? "Every override needs a justification" : "";
+    checkOk = false;
+    applyBtn();
     main.querySelector("#approve-count").textContent = String(ids.length);
+    refreshChecklist();
   }
 
   // -------------------------------------------------------------- modal --
@@ -419,6 +466,12 @@ export async function render(ctx) {
         ctx.navigate(`#/runs/${enc(rid)}/invitations`);
       } catch (err) {
         btn.disabled = false;
+        if (err.status === 409 && Array.isArray(err.details)) {  // the server's own checklist refused the send
+          close();
+          showBarError(err.message);
+          refreshChecklist();
+          return;
+        }
         if (err.status === 422 && Array.isArray(err.details)) {
           close();
           for (const d of err.details) {

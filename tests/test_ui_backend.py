@@ -161,8 +161,8 @@ def test_justification_stored_in_state_and_audit(env):
 # ------------------------------------------------------------------- HTTP --
 @pytest.fixture
 def policy_copy(env, monkeypatch):
+    """The per-test policy copy the env fixture made (headless: the topic pause is off)."""
     path = env / "policy.yaml"
-    shutil.copy(ROOT / "config" / "policy.yaml", path)
     monkeypatch.setenv("RG_POLICY_PATH", str(path))
     return path
 
