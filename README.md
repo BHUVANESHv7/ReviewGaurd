@@ -253,6 +253,35 @@ declaration is cleared the reviewer sees only the title and abstract (`GET .../m
 links to the one it supersedes. Database triggers refuse any UPDATE or DELETE on declarations, results, cases,
 case events and correction notes.
 
+**The comparison** (`app/conflict/declarations.py`, deterministic, no LLM). On submission the evidence is
+re-checked fresh through the same authors-mcp tools the Conflict Checker uses (`get_author`, `get_coauthors`,
+`get_affiliations`, `get_linked_records`, and the manuscript-author resolution), because data may have changed
+since selection. Each question then gets one status:
+
+| Reviewer says | Evidence | Status |
+|---|---|---|
+| No | no link, identity and data complete | MATCH |
+| No | a link within the question's own scope | DISCREPANCY |
+| Yes | the same link found | MATCH (details recorded) |
+| Yes | no link found, or the question can't be checked (personal, financial, professional) | REQUIRES_REVIEW |
+| No | the question can't be checked | UNVERIFIED |
+| any | identity ambiguous, lookup failed, data missing | UNVERIFIED |
+| any | only a "possible" record link shows it | REQUIRES_REVIEW |
+| free text | written | REQUIRES_REVIEW |
+
+Scope is the question's own. The institution question asks about "current or past", so a shared institution
+from years ago is a DISCREPANCY for a "No" even outside the R3 window; it is then marked **outside the policy
+window**, a factual mismatch rather than a conflict. Every non-MATCH item shows the question and answer, the
+evidence (paper title, year, DOI; or institution and overlap years), the manuscript author involved, the
+evidence source (MCP tool and record) and the policy rule.
+
+**Safety rules** (in code, each tested):
+- A MATCH never makes anyone CLEAR; the reviewer's R1–R8 verdict stands.
+- Any DISCREPANCY or REQUIRES_REVIEW opens a case for the editor. So does an UNVERIFIED on a question our data can
+  check (`case_on_unverified`). An UNVERIFIED on a question no data can check is the reviewer's attestation: it is
+  listed, but never counted as a match.
+- While a case is open the reviewer can't get the full manuscript and isn't counted as a confirmed reviewer.
+
 ## Invitation follow-up (48-hour rule)
 
 Reviewers who don't reply leave the editor waiting; good practice is to decline within 48 hours. ReviewGuard

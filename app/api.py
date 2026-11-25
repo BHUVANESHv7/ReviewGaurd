@@ -30,7 +30,7 @@ from app.db import Store
 from app import reconciliation
 from app.jobs import JobManager, RunError, run_view
 from app.observability import run_report, setup_logging
-from app import auth, declaration_service as decl, followups, portal
+from app import auth, declaration_checks as checks, declaration_service as decl, followups, portal
 from app.clock import Clock, DemoModeOff
 from app.expertise import panel as panel_optimizer
 from app.mcp_client import ToolError, Toolbox
@@ -353,7 +353,7 @@ async def reviewer_invitation(request: Request):
     async with portal.toolbox(store, get_settings()) as tb:
         user, inv = await _my_invitation(request, tb)
     p = decl.run_policy(store, inv.run_id, get_settings())
-    return JSONResponse({"invitation": inv.model_dump(), "declaration": decl.reviewer_state(store, inv, p)})
+    return JSONResponse({"invitation": inv.model_dump(), "declaration": checks.standing(store, inv, p)})
 
 
 @handle
@@ -387,7 +387,13 @@ async def reviewer_declare(request: Request):
         res = decl.submit(store, user, inv, body, p)
     except decl.DeclarationError as e:
         raise _decl_error(e)
-    return JSONResponse({**res, "declaration": decl.reviewer_state(store, inv, p)}, status_code=201)
+    try:  # phase 3: compare with fresh evidence right away (the reviewer only sees a neutral status)
+        await checks.check_declaration(store, settings, user, inv, p, res["declaration_id"])
+    except ToolError as e:
+        store.audit("ReviewGuard", "declaration_check_failed", {"declaration_id": res["declaration_id"],
+                                                                "error": e.message})
+    return JSONResponse({"declaration_id": res["declaration_id"], "version": res["version"],
+                         "declaration": checks.standing(store, inv, p)}, status_code=201)
 
 
 @handle
@@ -397,7 +403,7 @@ async def reviewer_manuscript(request: Request):
     async with portal.toolbox(store, get_settings()) as tb:
         user, inv = await _my_invitation(request, tb)
     p = decl.run_policy(store, inv.run_id, get_settings())
-    state = decl.reviewer_state(store, inv, p)
+    state = checks.standing(store, inv, p)
     if not state["manuscript_access"]:
         raise RunError("The full manuscript is available once your declaration has been checked.", 403)
     from app.graph.workflow import load_manuscript_row
