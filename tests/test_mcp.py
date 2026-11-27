@@ -71,6 +71,19 @@ def test_timeout_is_bounded(env, monkeypatch):
     assert "TIMEOUT" in err.message and row["attempts"] == 2
 
 
+def test_index_tools_get_the_longer_timeout(env, monkeypatch):
+    """The first expert search builds the index; a lookup-sized timeout must not cut it off."""
+    monkeypatch.setenv("RG_TOOL_TIMEOUT", "0.3")
+    monkeypatch.setenv("RG_TOOL_RETRIES", "0")
+    monkeypatch.setenv("RG_INDEX_TIMEOUT", "30")
+
+    async def fn(box, store):
+        res = await box.call("search_experts", {"query": "graph neural networks", "top_k": 3}, SearchExpertsResult)
+        return res, store.one("SELECT attempts, ok FROM tool_calls")
+    res, row = go(env, fn, faults="search_experts=slow:1.0")
+    assert res.hits and row["attempts"] == 1 and row["ok"]
+
+
 def test_permanent_injected_error_not_retried(env):
     async def fn(box, store):
         with pytest.raises(ToolError):

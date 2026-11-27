@@ -66,6 +66,9 @@ class Settings:
     # MCP tool calls
     tool_timeout_s: float = field(default_factory=lambda: float(_env("RG_TOOL_TIMEOUT", "5")))
     tool_max_retries: int = field(default_factory=lambda: int(_env("RG_TOOL_RETRIES", "3")))
+    # Tools that use the expertise index: the first call in a server builds it (scikit-learn import + indexing
+    # every paper, ~7 s on 5,000 authors), which a lookup-sized timeout cuts off on a slow or busy machine.
+    index_timeout_s: float = field(default_factory=lambda: float(_env("RG_INDEX_TIMEOUT", "60")))
     tool_rate_per_s: float = field(default_factory=lambda: float(_env("RG_TOOL_RATE", "200")))
 
     # Workflow limits

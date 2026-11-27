@@ -32,6 +32,9 @@ from app.observability import Tracer
 
 T = TypeVar("T", bound=BaseModel)
 
+# authors-mcp tools that need the expertise index, which the server builds on the first such call.
+INDEX_TOOLS = frozenset({"search_experts", "score_components", "get_recent_similar_papers"})
+
 
 class ToolError(Exception):
     def __init__(self, tool: str, message: str, transient: bool):
@@ -186,7 +189,7 @@ class Toolbox:
         conn = self.conns[server]
         if conn.error or conn.client is None:
             raise ToolUnavailable(tool, f"{server} is unavailable: {conn.error}")
-        timeout = timeout or self.settings.tool_timeout_s
+        timeout = timeout or (self.settings.index_timeout_s if tool in INDEX_TOOLS else self.settings.tool_timeout_s)
         max_attempts = 1 + self.settings.tool_max_retries
         t0 = time.perf_counter()
         last: ToolError | None = None
