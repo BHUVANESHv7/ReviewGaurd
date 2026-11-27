@@ -156,6 +156,11 @@ def view(store: Store, run_id: str) -> dict:
         "WHERE invitation_id IN (%s)" % ",".join("?" * len(invited)), tuple(invited.values()))} if invited else {}
     recs = {r["reviewer_id"]: r for r in store.query(
         "SELECT reviewer_id, result, checked_at FROM reconciliations WHERE run_id=?", (run_id,))}
+    # Answers given in the reviewer portal (Declaration Reconciliation 2.0) live on the invitation, not in
+    # reviewer_responses; show them instead of "awaiting" (their declarations are handled under Declarations).
+    portal = {r["id"]: r["status"] for r in store.query(
+        "SELECT id, status FROM invitations WHERE id IN (%s)" % ",".join("?" * len(invited)),
+        tuple(invited.values()))} if invited else {}
     names = {k: v.get("candidate_name") for k, v in state.get("reports", {}).items()}
     reviewers, summary = [], {"awaiting": 0, "declined": 0, "not_reconciled": 0,
                               "consistent": 0, "needs_attention": 0, "data_gap": 0}
@@ -163,12 +168,14 @@ def view(store: Store, run_id: str) -> dict:
         reply = replies.get(inv_id)
         rec = recs.get(rid)
         state_ = "awaiting" if reply is None else ("accepted" if reply["accepted"] else "declined")
+        if reply is None and portal.get(inv_id) in ("accepted", "declined", "withdrawn"):
+            state_ = f"portal_{portal[inv_id]}"
         result = Reconciliation.model_validate_json(rec["result"]).model_dump(mode="json") if rec else None
         key = state_ if state_ != "accepted" else (result["status"] if result else "not_reconciled")
-        summary[key] += 1
+        summary[key] = summary.get(key, 0) + 1
         reviewers.append({
             "reviewer_id": rid, "name": names.get(rid), "invitation_id": inv_id, "reply": state_,
-            "reply_source": reply["source"] if reply else None, "received_at": reply["received_at"] if reply else None,
+            "reply_source": reply["source"] if reply else ("portal" if state_.startswith("portal_") else None), "received_at": reply["received_at"] if reply else None,
             "declaration": json.loads(reply["declaration"]) if reply and reply["declaration"] else None,
             "reconciliation": result, "checked_at": rec["checked_at"] if rec else None})
     return {"run_id": run_id, "reviewers": reviewers, "summary": summary}

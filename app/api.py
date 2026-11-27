@@ -117,9 +117,28 @@ async def index(request: Request):
     return FileResponse(ROOT / "app" / "static" / "index.html")
 
 
+class RevalidatedStatic(StaticFiles):
+    """Static files the browser must revalidate (ETag, usually a 304), so an updated app is never half old:
+    ES modules imported by path are otherwise reused from the heuristic cache."""
+
+    def file_response(self, *args, **kwargs):
+        resp = super().file_response(*args, **kwargs)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
+def dataset_info(store) -> dict:
+    """Which data this server runs on: 'openalex' (data/ingest_openalex.py marks its database) or 'synthetic'."""
+    if not store.one("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'dataset_info'"):
+        return {"source": "synthetic"}
+    rows = {r["key"]: json.loads(r["value"]) for r in store.query("SELECT key, value FROM dataset_info")}
+    return {"source": rows.get("source", "synthetic"), "queries": rows.get("queries", [])}
+
+
 @handle
 async def health(request: Request):
     return JSONResponse({"ok": True, "time": time.time(), "demo_mode": get_settings().demo_mode,
+                         "dataset": dataset_info(request.app.state.store),
                          "clock": request.app.state.clock.now() if hasattr(request.app.state, "clock") else None})
 
 
@@ -520,7 +539,8 @@ async def auth_logout(request: Request):
 async def auth_me(request: Request):
     """The signed-in user, or {"user": null} (public, so a signed-out page load is not an error)."""
     user = auth.user_for_token(request.app.state.store, request.cookies.get(auth.COOKIE))
-    return JSONResponse({"user": user, "demo_mode": get_settings().demo_mode})
+    return JSONResponse({"user": user, "demo_mode": get_settings().demo_mode,
+                         "dataset": dataset_info(request.app.state.store)})
 
 
 @handle
@@ -787,7 +807,7 @@ routes = [
     Route("/api/runs/{rid}/reconcile", reconcile_replies, methods=["POST"]),
     Route("/api/runs/{rid}/report", report), Route("/api/runs/{rid}/trace", trace),
     Route("/api/runs/{rid}/candidates/{cid:path}", get_candidate),
-    Mount("/static", app=StaticFiles(directory=ROOT / "app" / "static"), name="static"),
+    Mount("/static", app=RevalidatedStatic(directory=ROOT / "app" / "static"), name="static"),
 ]
 
 app = Starlette(routes=routes, lifespan=lifespan, middleware=[Middleware(auth.AuthMiddleware)])

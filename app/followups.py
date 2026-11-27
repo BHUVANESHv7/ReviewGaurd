@@ -88,11 +88,14 @@ def ranked_available(state: dict, p: Policy) -> list[tuple[float, str]]:
     return out
 
 
-async def next_reviewer(tb: Toolbox, state: dict, p: Policy, invited: set[str]) -> tuple[dict | None, list[dict]]:
-    """(suggestion or None, skipped candidates with the reason). Load is re-checked now, not taken from vetting."""
+async def next_reviewer(tb: Toolbox, state: dict, p: Policy, invited: set[str],
+                        only: str | None = None) -> tuple[dict | None, list[dict]]:
+    """(suggestion or None, skipped candidates with the reason). Load is re-checked now, not taken from vetting.
+
+    only: consider just this candidate (re-validating a suggestion the editor approved)."""
     reports, skipped = state.get("reports", {}), []
     for score, cid in ranked_available(state, p):
-        if cid in invited:
+        if cid in invited or (only is not None and cid != only):
             continue
         load = await tb.call("get_reviewer_load", {"author_id": cid}, ReviewerLoad, agent="followups")
         name = reports[cid]["candidate_name"]
@@ -236,10 +239,20 @@ async def invite_next(store: Store, settings, notice_id: str, editor: str, now: 
         async with Toolbox(Tracer(store, n["run_id"]), settings) as tb:
             listed = await tb.call("list_invitations", {"manuscript_id": n["manuscript_id"]}, _InvitationList,
                                    agent="followups")
-            sugg, skipped = await next_reviewer(tb, state, p, {i.reviewer_id for i in listed.invitations})
+            # the person this notice named, unless they are no longer eligible; never someone another open
+            # notice names (the editor approved a specific reviewer, not "whoever ranks first now")
+            invited = {i.reviewer_id for i in listed.invitations}
+            reserved = {o["suggestion"]["author_id"] for o in notices(store, n["run_id"])
+                        if o["id"] != notice_id and o["status"] == "open" and o["suggestion"]}
+            stored = json.loads(n["suggestion"]) if n["suggestion"] else None
+            sugg, skipped = None, []
+            if stored and stored["author_id"] not in invited:
+                sugg, skipped = await next_reviewer(tb, state, p, invited | reserved, only=stored["author_id"])
+            if sugg is None:
+                sugg, more = await next_reviewer(tb, state, p, invited | reserved)
+                skipped += more
             if sugg is None:
                 raise FollowupError("No eligible reviewer is left in this run: widen the search.")
-            stored = json.loads(n["suggestion"]) if n["suggestion"] else None
             replaced = stored is not None and stored["author_id"] != sugg["author_id"]
             msg = (f"Dear {sugg['name']},\n\nWe invite you to review \"{state['manuscript']['title']}\".\n"
                    f"Your published work matches this manuscript.\n\nPlease reply with any competing interests.\n"

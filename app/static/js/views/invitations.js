@@ -16,7 +16,8 @@ const FU_STATUS = {
   NO_RESPONSE: { label: "No response", cls: "v-FLAG", icon: "hourglass" },
   WITHDRAWN: { label: "Withdrawn", cls: "v-UNVERIFIED", icon: "x" },
 };
-const SUMMARY_ORDER = ["needs_attention", "data_gap", "not_reconciled", "consistent", "awaiting", "declined"];
+const SUMMARY_ORDER = ["needs_attention", "data_gap", "not_reconciled", "consistent", "portal_accepted", "awaiting",
+  "declined", "portal_declined", "portal_withdrawn"];
 let itemSeq = 0;
 
 function itemRow(authors) {
@@ -108,7 +109,7 @@ export async function render(ctx) {
           <button class="btn btn-sm" type="button" data-fu-sim="${i.invitation_id}" data-fu-resp="accepted">Simulate accept</button></span>` : ""}</li>`;
     };
     const noticeOpen = (n) => html`<div class="banner warn" data-notice="${n.id}">${icon("triangle")}<div class="grow stack-xs">
-      <span class="banner-title">${n.kind === "declined" ? "Declined" : "No response"}</span>
+      <span class="banner-title">${n.kind === "declined" ? "Declined" : n.kind === "withdrawn" ? "Withdrawn (conflict confirmed)" : "No response"}</span>
       <p>${n.message}</p>
       ${n.skipped.length ? html`<p class="body-sm">Passed over: ${n.skipped.map((s) => `${s.name} (${s.reason})`).join("; ")}.</p>` : ""}
       ${n.suggestion?.overridden ? html`<p class="body-sm">${n.suggestion.name} is a FLAG you already overrode with a written reason.</p>` : ""}
@@ -159,6 +160,7 @@ export async function render(ctx) {
         <a class="btn-text navy" href="#/runs/${enc(rid)}/candidates/${enc(r.reviewer_id)}">${icon("eye")}Dossier</a></div>
       ${rec ? html`<details ${open ? "open" : ""}><summary class="body-sm">Declaration vs evidence for ${name}</summary>
         ${reconciliationHtml(rec, { maxEvidence: 2, showStatus: false })}</details>` : ""}
+      ${key === "portal_accepted" ? html`<span class="body-sm">Answered in the reviewer portal. Their competing-interest declaration is compared with the evidence under <a class="btn-text navy" href="#/declarations">Declarations</a>.</span>` : ""}
       ${key === "not_reconciled" ? html`<span class="body-sm">Reply received. Use <strong>Check replies</strong> to compare the declaration with our data.</span>` : ""}
       ${r.reply === "awaiting" ? html`<button class="btn" style="align-self:flex-start" type="button" data-reply-open="${r.invitation_id}">${icon("mail")}Record reply</button>
         ${replyForm(r, idx)}` : ""}

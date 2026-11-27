@@ -682,3 +682,12 @@ body.signed-out main { margin-left: 0; max-width: none; }
 .send-checklist .check-pass > span:first-child { color: var(--clear); font-weight: 700; }
 .send-checklist .check-fail > span:first-child { color: var(--conflict); font-weight: 700; }
 .approve-bar .send-check { flex-basis: 100%; }
+
+/* Which dataset this server runs on (header) */
+.dataset-chip { white-space: nowrap; flex: none; }
+.side-user .dataset-chip { align-self: flex-start; }
+@media (max-width: 1024px) { .side-user .dataset-chip { display: none; } }  /* icon rail: no room */
+@media (max-width: 767px) { .dataset-chip { display: none; } }
+
+/* Declaration question left unanswered on submit */
+.decl-q.is-invalid .segmented { outline: 2px solid var(--conflict, #b42318); outline-offset: 2px; border-radius: var(--r-md, 6px); }

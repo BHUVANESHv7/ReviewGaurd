@@ -39,8 +39,11 @@ def _overlap(a: dict, b: dict, now: int) -> tuple[int, int] | None:
     return (start, end) if start <= end else None
 
 
-def choose(db_path: Path) -> dict:
-    """Probe runs (offline) until a manuscript has the three reviewers the demo needs."""
+def choose(db_path: Path, fallback: bool = False) -> dict:
+    """Probe runs (offline) until a manuscript has the three reviewers the demo needs.
+
+    fallback=True (real data): if no manuscript has the past-shared-institution reviewer, use the first one with
+    three CLEAR reviewers instead (discrepancy None), so the reviewer portal can still be shown."""
     tmp = Path(tempfile.mkdtemp(prefix="rg-seed-"))
     probe = tmp / "probe.db"
     shutil.copy(db_path, probe)
@@ -54,6 +57,7 @@ def choose(db_path: Path) -> dict:
         store = Store(probe)
         jm = JobManager(store, Settings(), providers=[])  # no LLM: the probe must not send anything anywhere
         mids = [r["id"] for r in store.query("SELECT id FROM manuscripts ORDER BY id")][:MAX_PROBES]
+        plain = None  # fallback: first manuscript with three CLEAR reviewers
         for mid in mids:
             rid = jm.create_run(mid, {"topics": {"require_confirmation": False}})
             asyncio.run(jm.execute(rid))
@@ -66,6 +70,9 @@ def choose(db_path: Path) -> dict:
             clear = [c for c, r in state["reports"].items() if r["verdict"] == "CLEAR" and not r["overloaded"]
                      and not c.startswith("unresolved:")]
             order = short + [c for c in clear if c not in short]
+            if plain is None and len(order) >= 3:
+                plain = {"manuscript_id": mid, "discrepancy": None, "reviewers": order[:3],
+                         "names": {c: state["reports"][c]["candidate_name"] for c in order[:3]}}
             ravi = None
             for cid in order:
                 affs = state["reports"][cid]["profile"]["affiliations"]
@@ -85,6 +92,8 @@ def choose(db_path: Path) -> dict:
             return {"manuscript_id": mid, "discrepancy": ravi, "reviewers": [ravi["author_id"], *others],
                     "names": names}
         store.close()
+        if fallback and plain:
+            return plain
         raise RuntimeError(f"no manuscript among the first {MAX_PROBES} fits the declaration demo")
     finally:
         for k, v in old.items():
@@ -95,10 +104,17 @@ def choose(db_path: Path) -> dict:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def seed(db_path: Path, out: Path | None = None) -> dict:
+def seed(db_path: Path, out: Path | None = None, require_reviewers: bool = True) -> dict:
+    """require_reviewers=False (real data, e.g. OpenAlex): when no manuscript fits the declaration demo, seed the
+    editors only instead of failing; reviewer accounts can be added later with app.auth.create_user."""
     from app.auth import create_user
     from app.db import Store
-    picked = choose(db_path)
+    try:
+        picked = choose(db_path, fallback=not require_reviewers)
+    except RuntimeError:
+        if require_reviewers:
+            raise
+        picked = {"manuscript_id": None, "discrepancy": None, "reviewers": [], "names": {}}
     store = Store(db_path)
     store.execute("DELETE FROM sessions")
     store.execute("DELETE FROM users WHERE username LIKE '%@demo'")
@@ -110,10 +126,13 @@ def seed(db_path: Path, out: Path | None = None) -> dict:
         username = f"reviewer{i}@demo"
         create_user(store, username, pw, "reviewer", picked["names"][aid], author_id=aid)
         accounts.append({"username": username, "password": pw, "role": "reviewer", "name": picked["names"][aid],
-                         "author_id": aid, "discrepancy_demo": aid == picked["discrepancy"]["author_id"]})
+                         "author_id": aid, "discrepancy_demo": bool(picked["discrepancy"]) and aid == picked["discrepancy"]["author_id"]})
     store.close()
     result = {"demo_manuscript": picked["manuscript_id"], "discrepancy": picked["discrepancy"], "accounts": accounts,
-              "note": "Demo accounts for local use only."}
+              "note": "Demo accounts for local use only." + (
+                  "" if picked["discrepancy"] else " Reviewers are CLEAR candidates of the demo manuscript (no past-institution "
+                  "case found for the discrepancy demo)." if picked["reviewers"] else
+                  " No manuscript had three CLEAR reviewers: editors only.")}
     if out:
         out.write_text(json.dumps(result, indent=2), encoding="utf-8", newline="\n")
     return result
@@ -122,10 +141,11 @@ def seed(db_path: Path, out: Path | None = None) -> dict:
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Seed demo editor and reviewer accounts.")
     ap.add_argument("--db", help="database path (default: RG_DB_PATH)")
+    ap.add_argument("--out", help="accounts file (default: data/demo_users.json)")
     args = ap.parse_args(argv)
     from app.config import get_settings
     db = Path(args.db) if args.db else Path(get_settings().db_path)
-    res = seed(db, ROOT / "data" / "demo_users.json")
+    res = seed(db, Path(args.out) if args.out else ROOT / "data" / "demo_users.json")
     print(json.dumps({k: res[k] for k in ("demo_manuscript", "discrepancy")}, indent=2))
     for a in res["accounts"]:
         print(f"  {a['role']:<8} {a['username']:<18} {a['password']:<16} {a['name']}")

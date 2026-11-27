@@ -28,6 +28,10 @@ export const REPLY = {
   consistent: { label: "Declaration consistent", cls: "v-CLEAR", icon: "checkCircle" },
   needs_attention: { label: "Needs attention", cls: "v-CONFLICT", icon: "triangle" },
   data_gap: { label: "Data gap", cls: "v-UNVERIFIED", icon: "question" },
+  // answered in the reviewer portal; the declaration is handled under Declarations
+  portal_accepted: { label: "Accepted in reviewer portal", cls: "v-CLEAR", icon: "checkCircle" },
+  portal_declined: { label: "Declined in reviewer portal", cls: "v-NEUTRAL", icon: "x" },
+  portal_withdrawn: { label: "Invitation withdrawn", cls: "v-UNVERIFIED", icon: "x" },
 };
 
 export function replyKey(r) {

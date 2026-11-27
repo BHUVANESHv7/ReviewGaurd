@@ -53,12 +53,12 @@ export async function render(ctx) {
     const prev = (qid) => last?.answers?.[qid] || {};
     return html`<form class="card pad-lg stack" id="decl-form" novalidate aria-labelledby="h-decl">
       <h2 id="h-decl" class="section-title">${icon("id")}${last ? "Correct your declaration" : "Competing interests"}</h2>
-      <p class="body-sm muted">Please answer each question. A “Yes” does not rule you out: it helps the editor make a fair decision.
+      <p class="body-sm muted">Please answer each question; nothing is pre-selected. A “Yes” does not rule you out: it helps the editor make a fair decision.
         ${last ? "Your earlier answers are kept; this becomes a new version." : ""}</p>
       ${st.questions.map((q, n) => html`<fieldset class="stack-xs decl-q" data-q="${q.id}">
         <legend class="strong">${n + 1}. ${q.text}</legend>
         <div class="segmented">
-          <label><input type="radio" name="q-${q.id}" value="no" ${prev(q.id).answer !== "yes" ? "checked" : ""}><span>No</span></label>
+          <label><input type="radio" name="q-${q.id}" value="no" ${prev(q.id).answer === "no" ? "checked" : ""}><span>No</span></label>
           <label><input type="radio" name="q-${q.id}" value="yes" ${prev(q.id).answer === "yes" ? "checked" : ""}><span>Yes</span></label></div>
         <div class="field" data-details ${prev(q.id).answer === "yes" ? "" : "hidden"}>
           <label for="d-${q.id}">Details (names, years, a short description)</label>
@@ -92,7 +92,7 @@ export async function render(ctx) {
       ${open.map((c) => html`<form class="stack-xs inset" data-clar="${c.event_id}" novalidate>
         <p>${c.message}</p>
         <fieldset class="stack-xs"><legend class="field-label">Your response</legend>
-          ${(st.response_options || []).map(([v, label], i) => html`<label class="check"><input type="radio" name="c-${c.event_id}" value="${v}" ${i === 0 ? "checked" : ""}><span>${label}</span></label>`)}</fieldset>
+          ${(st.response_options || []).map(([v, label], i) => html`<label class="check"><input type="radio" name="c-${c.event_id}" value="${v}"><span>${label}</span></label>`)}</fieldset>
         <div class="field"><label for="ce-${c.event_id}">A short explanation</label>
           <textarea class="textarea" id="ce-${c.event_id}" rows="2" maxlength="2000"></textarea></div>
         <p class="field-error" data-clar-err role="alert" hidden></p>
@@ -162,14 +162,26 @@ export async function render(ctx) {
   };
   main.onchange = (e) => {
     const q = e.target.closest(".decl-q");
-    if (q && e.target.type === "radio") q.querySelector("[data-details]").hidden = e.target.value !== "yes";
+    if (q && e.target.type === "radio") {
+      q.querySelector("[data-details]").hidden = e.target.value !== "yes";
+      q.classList.remove("is-invalid");
+    }
   };
   main.onsubmit = async (e) => {
     e.preventDefault();
     const form = e.target;
     if (form.id === "decl-form") {
       const err = form.querySelector("#decl-err");
-      const answers = data.declaration.questions.map((q) => ({
+      const qs = data.declaration.questions;
+      const open = qs.filter((q) => !form.querySelector(`input[name="q-${q.id}"]:checked`));
+      form.querySelectorAll(".decl-q").forEach((f) => f.classList.toggle("is-invalid", open.some((q) => q.id === f.dataset.q)));
+      if (open.length) {
+        err.textContent = `Please answer Yes or No to every question (${open.length} not answered: question${open.length > 1 ? "s" : ""} ${open.map((q) => qs.indexOf(q) + 1).join(", ")}).`;
+        err.hidden = false;
+        form.querySelector(`input[name="q-${open[0].id}"]`).focus();
+        return;
+      }
+      const answers = qs.map((q) => ({
         question_id: q.id, answer: form.querySelector(`input[name="q-${q.id}"]:checked`).value,
         details: form.querySelector(`#d-${q.id}`).value.trim() }));
       const free = form.querySelector("#d-free")?.value.trim() || "";
@@ -180,6 +192,12 @@ export async function render(ctx) {
     } else if (form.dataset.clar) {
       const err = form.querySelector("[data-clar-err]");
       const choice = form.querySelector(`input[name="c-${form.dataset.clar}"]:checked`)?.value;
+      if (!choice) {
+        err.textContent = "Please choose the response that fits.";
+        err.hidden = false;
+        form.querySelector(`input[name="c-${form.dataset.clar}"]`)?.focus();
+        return;
+      }
       const explanation = form.querySelector(`#ce-${form.dataset.clar}`).value.trim();
       try { await api.myClarify(iid, { event_id: Number(form.dataset.clar), response: choice, explanation }); await reload("Response sent. Thank you."); }
       catch (ex) { err.textContent = ex.message; err.hidden = false; }

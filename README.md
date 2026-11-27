@@ -85,9 +85,53 @@ pricing.
 back to the defaults. Every other setting (paths, timeouts, limits, demo fault injection) is listed in
 `.env.example`. Tests and `scripts/ui_screenshots.py` ignore `.env`, so they stay offline and deterministic.
 
-**Optional real data.** `python -m data.ingest_openalex --search "graph neural networks" --per-query 400`
-(needs network and a free OpenAlex key; see the note in that file: it was written but not run in the build
-environment).
+### Real data from OpenAlex (a separate database)
+
+The synthetic dataset and real OpenAlex data live in two separate files, and the app uses whichever one
+`RG_DB_PATH` points to. Importing never touches `data/reviewguard.db`: the importer refuses any database that
+already holds other data.
+
+1. Get a free key at <https://openalex.org/settings/api> and put it in `.env`: `OPENALEX_API_KEY=...`
+2. Import (about 1-2 minutes for two topics):
+
+   ```bash
+   python -m data.ingest_openalex --search "graph neural networks" --search "federated learning" --per-query 200 --manuscripts 8
+   ```
+
+   This writes `data/openalex.db`:
+   - papers matching each search, with their authors (and ORCIDs) and institutions;
+   - `--manuscripts N` recent papers become test manuscripts (`MS-OA001`...). Each is removed from the paper
+     tables and never re-imported, so it looks unpublished. Its authors' full publication history since `--since`
+     is fetched too, so the conflict rules have co-authors and institutions to check;
+   - record links (`data/link_records.py`) and demo editor accounts in `data/demo_users-openalex.json` (reviewer
+     accounts too, when a manuscript fits the declaration demo).
+
+   Run it again with other `--search` topics to add to the same file. `--db` writes somewhere else.
+3. Start either dataset. Each script sets every path itself:
+
+   | Script | Database | Mock outbox | Address |
+   |---|---|---|---|
+   | `.\run-synthetic.ps1` | `data/reviewguard.db` | `data/outbox/` | http://localhost:8000 |
+   | `.\run-openalex.ps1` | `data/openalex.db` | `data/outbox-openalex/` | http://127.0.0.1:8001 |
+
+   Both can run at the same time. They use different host names because browsers share cookies across ports, so
+   signing in on one would otherwise sign you out of the other. If PowerShell blocks scripts, run
+   `powershell -ExecutionPolicy Bypass -File .\run-openalex.ps1`. Add `-Demo` for the one-click demo sign-in,
+   the role switcher and the demo clock (`RG_DEMO_MODE=1`). The header shows which data a server runs on
+   ("Data: OpenAlex" or "Data: synthetic"); `GET /api/health` and `/api/auth/me` return it as `dataset`.
+
+   Real data has no scripted replies, so reviewers answer in the reviewer portal (`#/my`). The Invitations page
+   shows those answers ("Accepted in reviewer portal", "Invitation withdrawn"), and their declarations are
+   compared with the evidence under Declarations.
+
+On a trial import (2 topics, 200 papers each, 4 manuscripts: 2,374 papers and 7,391 authors in total), every
+manuscript author was identified and every run reached the approval step. Each manuscript had 1-10 CONFLICT and
+1-4 FLAG candidates from shared papers, institutions and co-authors, each with DOI evidence.
+
+What real data lacks: reviewer load (everyone has 0 active reviews, so R8 never fires), institution email domains,
+emails (so R7 and email-based author matching don't apply), scripted reviewer replies, and ground truth, so
+`scripts.evaluate` can't score it. Author disambiguation is OpenAlex's: two people with a common name merged into
+one record show up as false conflicts.
 
 ## Sign-in and roles
 
@@ -374,8 +418,9 @@ therefore watches every sent invitation:
 
   Candidates passed over are listed with the reason, and two open notices never name the same person. If nobody
   is left, the notice says so and offers **Widen search**: a new run with a larger candidate pool.
-- **The editor approves every send.** Nothing is invited automatically. **Invite** re-validates the suggestion and
-  sends through the same idempotent `send_invitation`, so approving twice sends one invitation. The run's
+- **The editor approves every send.** Nothing is invited automatically. **Invite** sends the reviewer the notice names
+  if they are still eligible (not invited, verdict, current load); only otherwise the next eligible one, never a
+  person another open notice names. It sends through the same idempotent `send_invitation`, so approving twice sends one invitation. The run's
   invitation list, approval record and audit log (`followup_notice`, `followup_invitation_sent`,
   `followup_widened`) are updated.
 - **When.** A background task in the app checks every `check_interval_minutes`, and the invitations screen has
@@ -837,7 +882,8 @@ show that real-world author data is clean.
   remove it. Record linkage finds split records only when their names are compatible forms and they share
   co-authors or an institution; it compares records pairwise within name blocks, which is fine for thousands of
   records but needs a proper blocking index for millions.
-- The sample data is synthetic. The OpenAlex ingester exists but was not run in the build environment.
+- The evaluation data is synthetic. Real OpenAlex data can be imported into a separate database (see "Real data
+  from OpenAlex"), but it has no ground truth, so results on it can't be scored.
 - Model prices in `app/observability.py` are estimates. Check your provider's pricing.
 - Invitations go to a mock outbox. No email is sent.
 
@@ -857,7 +903,7 @@ mcp_servers/    authors_mcp/ (server + expertise index), editorial_mcp/, faults.
 eval/           simulate_declarations.py (Declaration Reconciliation 2.0 simulation on the latent truth)
 data/           generate_sample.py (builds the dataset), seed_users.py (demo accounts), realistic.py, realistic_vocab.py, realistic_replies.py,
                 oracle.py,
-                link_records.py (record-linkage job), ingest_openalex.py, ground_truth.json
+                link_records.py (record-linkage job), ingest_openalex.py (separate real-data DB), ground_truth.json
 config/         policy.yaml
 scripts/        run_demo.py, evaluate.py, ui_screenshots.py
 tests/          fixtures/ (planted test data + ground truth), test_rules, test_llm, test_mcp, test_workflow, test_api, test_ui_backend, test_reconcile,

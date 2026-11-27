@@ -187,6 +187,23 @@ def test_invite_next_sends_once_even_when_approved_twice(env):
     assert store.one("SELECT COUNT(*) n FROM audit_log WHERE action='followup_invitation_sent'")["n"] == 1
 
 
+def test_invite_sends_the_reviewer_the_notice_named(env):
+    """Two open notices name different people; inviting from the second must not send the first one's person."""
+    store, jm, rid, top = sent_run(env)
+    t0 = max(r[3] for r in invitations())
+    notices = check(store, rid, t0 + 49 * H)["notices"]
+    st = json.loads(store.one("SELECT state FROM runs WHERE id=?", (rid,))["state"])
+    rank = [c for _, c in followups.ranked_available(st, Policy())]
+    # first = the notice naming the higher-ranked person; inviting from the other one is the case that went wrong
+    first, second = sorted(notices, key=lambda n: rank.index(n["suggestion"]["author_id"]))
+    assert first["suggestion"]["author_id"] != second["suggestion"]["author_id"]
+    res = asyncio.run(followups.invite_next(store, get_settings(), second["id"], "ed", t0 + 50 * H))
+    assert res["reviewer_id"] == second["suggestion"]["author_id"] and res["suggestion_changed"] is False
+    # the first notice still gets its own person
+    res1 = asyncio.run(followups.invite_next(store, get_settings(), first["id"], "ed", t0 + 51 * H))
+    assert res1["reviewer_id"] == first["suggestion"]["author_id"] and res1["suggestion_changed"] is False
+
+
 def test_no_one_left_offers_widen_search(env):
     store, jm, rid, top = sent_run(env, n=1)
     inv = invitations()[0]

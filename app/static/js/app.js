@@ -35,6 +35,7 @@ const ROUTES = [
 const main = document.getElementById("main");
 let me = null; // { user, demo_mode }
 let demoMode = false;
+let dataset = null; // { source: "openalex" | "synthetic", queries }
 const home = () => (me?.user?.role === "reviewer" ? "#/my" : "#/queue");
 let current = null; // { route, key, instance, cleanups }
 let lastPath = null; // popstate and hashchange both fire for hash links; route once per path
@@ -150,7 +151,10 @@ async function userMenu() {
     demo = `<label class="demo-switch"><span class="label-sm">Demo: view as</span>
       <select class="select" id="demo-switch">${users.map((x) => `<option value="${esc(x.username)}" ${x.username === u.username ? "selected" : ""}>${esc(x.name)} (${x.role === "editor" ? (x.is_senior ? "editor-in-chief" : "editor") : "reviewer"})</option>`).join("")}</select></label>`;
   }
-  const html = `<span class="who"><strong>${esc(u.name)}</strong><span class="label-sm">${u.role === "editor" ? (u.is_senior ? "Editor-in-chief" : "Editor") : "Reviewer"}</span></span>
+  const ds = me.dataset?.source === "openalex"
+    ? `<span class="chip dataset-chip" title="Real data imported from OpenAlex${me.dataset.queries?.length ? `: ${esc(me.dataset.queries.join(", "))}` : ""}">Data: OpenAlex</span>`
+    : `<span class="chip dataset-chip" title="Synthetic sample data">Data: synthetic</span>`;
+  const html = `${ds}<span class="who"><strong>${esc(u.name)}</strong><span class="label-sm">${u.role === "editor" ? (u.is_senior ? "Editor-in-chief" : "Editor") : "Reviewer"}</span></span>
     ${demo}<button class="btn btn-sm" type="button" data-logout>Sign out</button>`;
   for (const id of ["side-user", "top-user"]) document.getElementById(id).innerHTML = html;
 }
@@ -176,7 +180,7 @@ function showLogin(message = "") {
   document.body.dataset.role = "";
   document.body.classList.add("signed-out");
   document.title = "Sign in · ReviewGuard";
-  login.render({ main, message, demoMode, onSignedIn: (res) => { me = { demo_mode: demoMode, ...res }; showSignedIn(); } });
+  login.render({ main, message, demoMode, onSignedIn: (res) => { me = { demo_mode: demoMode, dataset, ...res }; showSignedIn(); } });
 }
 
 document.addEventListener("click", async (e) => {
@@ -198,5 +202,6 @@ hydrateIcons(document);
 updateRunLinks();
 api.me().then((res) => {
   demoMode = Boolean(res.demo_mode);
+  dataset = res.dataset || null;
   if (res.user) { me = res; showSignedIn(); } else showLogin();
 }).catch(() => showLogin());
