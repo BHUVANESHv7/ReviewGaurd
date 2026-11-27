@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "reviewguard-mobile-debug",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-NoProfile", "-Command", "$env:RG_DB_PATH='C:/Users/acer/AppData/Local/Temp/claude/bf75ab0916f36e0d/c20e8595-ccdc-49e2-9677-ae8122c392aa/scratchpad/s3.db'; $env:RG_OUTBOX_DIR='C:/Users/acer/AppData/Local/Temp/claude/bf75ab0916f36e0d/c20e8595-ccdc-49e2-9677-ae8122c392aa/scratchpad/outbox'; $env:RG_ENV_FILE='C:/Users/acer/AppData/Local/Temp/claude/bf75ab0916f36e0d/c20e8595-ccdc-49e2-9677-ae8122c392aa/scratchpad/none.env'; $env:RG_INDEX_CACHE='1'; $env:RG_DEMO_MODE='1'; .venv/Scripts/python.exe -m uvicorn app.api:app --port 8772"],
+      "port": 8772
+    }
+  ]
+}
